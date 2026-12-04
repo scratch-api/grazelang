@@ -3409,6 +3409,13 @@ pub enum SpecialStackBlockInfo {
         input_name: IString,
     },
     AssignVariable,
+    VarChangeBy,
+    XChangeBy,
+    YChangeBy,
+    DirectionChangeBy,
+    SizeChangeBy,
+    VolumeChangeBy,
+    TempoChangeBy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -3472,6 +3479,13 @@ pub fn check_special_stack_block(
             input_name: literal!("TEMPO"),
         }),
         "data_setvariableto" => Some(SpecialStackBlockInfo::AssignVariable),
+        "data_changevariableby" => Some(SpecialStackBlockInfo::VarChangeBy),
+        "motion_changexby" => Some(SpecialStackBlockInfo::XChangeBy),
+        "motion_changeyby" => Some(SpecialStackBlockInfo::YChangeBy),
+        "motion_turnright" => Some(SpecialStackBlockInfo::DirectionChangeBy),
+        "looks_changesizeby" => Some(SpecialStackBlockInfo::SizeChangeBy),
+        "sound_changevolumeby" => Some(SpecialStackBlockInfo::VolumeChangeBy),
+        "music_changeTempo" => Some(SpecialStackBlockInfo::TempoChangeBy),
         _ => None,
     }
 }

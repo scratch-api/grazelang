@@ -24,6 +24,8 @@ use crate::{
 pub const INDEX_STR: &str = "INDEX";
 pub const LIST_STR: &str = "LIST";
 pub const ITEM_STR: &str = "ITEM";
+pub const VARIABLE_STR: &str = "VARIABLE";
+pub const VALUE_STR: &str = "VALUE";
 
 macro_rules! get_required_input {
     ($block:expr, $block_id:expr, $input_name:expr, $input_name_key:expr, $blocks:expr, $context:expr, $target_index:expr) => {
@@ -238,7 +240,28 @@ macro_rules! check_unused_inputs {
         if $condition {
             check_unused_inputs!(true, $arg => $continue_if, $block, $block_id, $context, $target_index);
         }
-    }
+    };
+}
+
+macro_rules! get_special_assignment_operator {
+    ($value:ident) => {
+        if let ast_types::Expression::UnOp {
+            operator: ast_types::UnOp::Minus,
+            operand: _,
+        } = &$value
+        {
+            let ast_types::Expression::UnOp {
+                operator: ast_types::UnOp::Minus,
+                operand,
+            } = $value
+            else {
+                unreachable!()
+            };
+            (ast_types::SpecialAssignmentOperator::MinusAssign, *operand)
+        } else {
+            (ast_types::SpecialAssignmentOperator::PlusAssign, $value)
+        }
+    };
 }
 
 /// Result is bubbled
@@ -2286,8 +2309,6 @@ pub fn convert_special_stack_block(
             ))
         }
         SpecialStackBlockInfo::AssignVariable => {
-            const VARIABLE_STR: &str = "VARIABLE";
-            const VALUE_STR: &str = "VALUE";
             let (value, value_present) = get_required_input!(
                 block,
                 block_id,
@@ -2347,5 +2368,159 @@ pub fn convert_special_stack_block(
                 block.next.as_deref().map(Into::into),
             ))
         }
+        SpecialStackBlockInfo::VarChangeBy => {
+            let (value, value_present) = 'a: {
+                let Some(input) = block.inputs.get(VALUE_STR) else {
+                    emit_error!(
+                        GrazeDetranspilerError::MissingInput {
+                            input: VALUE_STR.to_string(),
+                            block_id: block_id.to_string(),
+                        },
+                        context
+                    );
+                    break 'a (ast_types::Expression::default(), false);
+                };
+                let input_repr = get_primary_input_repr(input);
+                match input_repr {
+                    project_json::Sb3InputRepr::Reference(block_id) => {
+                        let inner_block = unwrap_or_emit_message!(
+                            blocks.get(block_id).ok_or_else(|| {
+                                GrazeDetranspilerError::InvalidBlockReference {
+                                    block_id: block_id.clone(),
+                                }
+                            }),
+                            context,
+                            break 'a (ast_types::Expression::default(), true)
+                        );
+                        (
+                            convert_reporter_block(
+                                inner_block,
+                                block_id,
+                                blocks,
+                                context,
+                                target_index,
+                            )?,
+                            true,
+                        )
+                    }
+                    project_json::Sb3InputRepr::PrimitiveBlock(block) => (
+                        unwrap_or_emit_message!(
+                            convert_primitive_reporter_block(block, context, target_index),
+                            context,
+                            ast_types::Expression::default()
+                        ),
+                        true,
+                    ),
+                    project_json::Sb3InputRepr::Missing => {
+                        emit_error!(
+                            GrazeDetranspilerError::MissingInput {
+                                input: VALUE_STR.to_string(),
+                                block_id: block_id.to_string(),
+                            },
+                            context
+                        );
+                        (ast_types::Expression::default(), true)
+                    }
+                }
+            };
+            let (var, is_var, var_present) = get_vlb_field!(
+                block,
+                block_id,
+                VARIABLE_STR,
+                VARIABLE_STR,
+                DetranspilerVarOrListKind::Variable { .. },
+                UnknownVariable,
+                context,
+                target_index
+            );
+            check_unused_fields!(
+                block.fields.len() != var_present as usize,
+                field => field.as_str() == VARIABLE_STR,
+                block,
+                block_id,
+                context,
+                target_index
+            );
+            check_unused_inputs!(
+                block.inputs.len() != value_present as usize,
+                input => input.as_str() == VALUE_STR,
+                block,
+                block_id,
+                context,
+                target_index
+            );
+            Ok((
+                if is_var && let Some(Ok(var)) = var {
+                    let (operator, value) = get_special_assignment_operator!(value);
+                    ast_types::Statement::SpecialAssignment {
+                        target: create_simple_identifier(var),
+                        operator,
+                        value,
+                    }
+                } else {
+                    ast_types::Statement::Call {
+                        function: create_simple_identifier(literal!("change_variable_by")),
+                        arguments: vec![
+                            var.map(|value| match value {
+                                Ok(value) => ast_types::Expression::Identifier(
+                                    create_simple_identifier(value),
+                                ),
+                                Err(value) => value,
+                            })
+                            .unwrap_or_default(),
+                            value,
+                        ],
+                    }
+                },
+                block.next.as_deref().map(Into::into),
+            ))
+        }
+        info @ (SpecialStackBlockInfo::XChangeBy
+        | SpecialStackBlockInfo::YChangeBy
+        | SpecialStackBlockInfo::DirectionChangeBy
+        | SpecialStackBlockInfo::SizeChangeBy
+        | SpecialStackBlockInfo::VolumeChangeBy
+        | SpecialStackBlockInfo::TempoChangeBy) => {
+            let (identifier, input_name) = match info {
+                SpecialStackBlockInfo::XChangeBy => (literal!("x_position"), "DX"),
+                SpecialStackBlockInfo::YChangeBy => (literal!("y_position"), "DY"),
+                SpecialStackBlockInfo::DirectionChangeBy => (literal!("direction"), "DEGREES"),
+                SpecialStackBlockInfo::SizeChangeBy => (literal!("size"), "CHANGE"),
+                SpecialStackBlockInfo::VolumeChangeBy => (literal!("volume"), "VOLUME"),
+                SpecialStackBlockInfo::TempoChangeBy => (literal!("tempo"), "TEMPO"),
+                _ => unreachable!(),
+            };
+            let (value, value_present) = get_required_input!(
+                block,
+                block_id,
+                input_name,
+                input_name,
+                blocks,
+                context,
+                target_index
+            );
+            check_unused_fields!(true, _ => false, block, block_id, context, target_index);
+            check_unused_inputs!(
+                block.inputs.len() != value_present as usize,
+                input => input.as_str() == VALUE_STR,
+                block,
+                block_id,
+                context,
+                target_index
+            );
+            let (operator, value) = get_special_assignment_operator!(value);
+            Ok((
+                ast_types::Statement::SpecialAssignment {
+                    target: create_simple_identifier(identifier),
+                    operator,
+                    value,
+                },
+                block.next.as_deref().map(Into::into),
+            ))
+        }
     }
 }
+
+// [x] var, x, y, direction, size, volume, tempo change_by -> new special block
+// [ ] var, x, y, direction, size, volume, tempo set self + something or self - something -> continue
+// [ ] assignment with binop -> special assignment operator
