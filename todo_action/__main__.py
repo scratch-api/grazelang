@@ -205,7 +205,7 @@ def main():
                     issue_num,
                     data["title"],
                     f"{data['text']}\n\n{GITHUB_URL}/blob/{data['commit']}/{data['filepath']}#{data['lines']}\
-                    \n\nClosed in {GITHUB_URL}/commit/{removed_files.get(old_filepath, files_to_scan[old_filepath])}.",
+                    \n\nClosed in {GITHUB_URL}/commit/{removed_files.get(old_filepath, files_to_scan.get(old_filepath))}.",
                 )
                 github_close_issue(issue_num)
                 tracker[issue_num]["status"] = "closed"
