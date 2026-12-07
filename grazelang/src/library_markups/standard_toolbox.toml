@@ -1016,6 +1016,7 @@
         type = "sound_volume"
         args = []
         alt_name = "volume"
+        is_singleton = true
         field_category = "properties"
 
         [categories.blocks.field_value]

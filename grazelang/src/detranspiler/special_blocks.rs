@@ -2018,6 +2018,75 @@ pub fn convert_special_stack_block(
                 context,
                 target_index
             );
+            if is_list
+                && let Some(Ok(list_str)) = &list
+                && let ast_types::Expression::BinOp {
+                    operator:
+                        ast_types::BinOp::Plus
+                        | ast_types::BinOp::Minus
+                        | ast_types::BinOp::Times
+                        | ast_types::BinOp::Div
+                        | ast_types::BinOp::Mod
+                        | ast_types::BinOp::Join,
+                    left_operand,
+                    right_operand: _,
+                } = &item
+                && let ast_types::Expression::GetItem {
+                    list: ast_types::Identifier { path: ident },
+                    item: index_2,
+                } = &**left_operand
+                && ident.len() == 1
+                && let Some(ast_types::SingleIdentifier { value: ident }) = ident.first()
+                && ident == list_str
+                && index == **index_2
+            {
+                let (
+                    ast_types::Expression::BinOp {
+                        operator:
+                            operator @ (ast_types::BinOp::Plus
+                            | ast_types::BinOp::Minus
+                            | ast_types::BinOp::Times
+                            | ast_types::BinOp::Div
+                            | ast_types::BinOp::Mod
+                            | ast_types::BinOp::Join),
+                        left_operand: _,
+                        right_operand,
+                    },
+                    Some(Ok(list)),
+                ) = (item, list)
+                else {
+                    unreachable!()
+                };
+                return Ok((
+                    ast_types::Statement::SpecialSetItem {
+                        list: create_simple_identifier(list),
+                        item: index,
+                        operator: match operator {
+                            ast_types::BinOp::Plus => {
+                                ast_types::SpecialAssignmentOperator::PlusAssign
+                            }
+                            ast_types::BinOp::Minus => {
+                                ast_types::SpecialAssignmentOperator::MinusAssign
+                            }
+                            ast_types::BinOp::Times => {
+                                ast_types::SpecialAssignmentOperator::TimesAssign
+                            }
+                            ast_types::BinOp::Div => {
+                                ast_types::SpecialAssignmentOperator::DivAssign
+                            }
+                            ast_types::BinOp::Mod => {
+                                ast_types::SpecialAssignmentOperator::ModAssign
+                            }
+                            ast_types::BinOp::Join => {
+                                ast_types::SpecialAssignmentOperator::JoinAssign
+                            }
+                            _ => unreachable!(),
+                        },
+                        value: *right_operand,
+                    },
+                    block.next.as_deref().map(Into::into),
+                ));
+            }
             Ok((
                 if is_list && let Some(Ok(list)) = list {
                     ast_types::Statement::SetItem {
@@ -2300,9 +2369,81 @@ pub fn convert_special_stack_block(
                 context,
                 target_index
             );
+            let kind_identifier = kind.get_identifier();
+            let plus_assign_allowed = // When a new assignment target is added, this will error
+            match kind {
+                crate::detranspiler::get_info::AssignmentKind::XPosition
+                | crate::detranspiler::get_info::AssignmentKind::YPosition
+                | crate::detranspiler::get_info::AssignmentKind::Direction
+                | crate::detranspiler::get_info::AssignmentKind::Size
+                | crate::detranspiler::get_info::AssignmentKind::Volume
+                | crate::detranspiler::get_info::AssignmentKind::Tempo => false,
+            };
+            if let ast_types::Expression::BinOp {
+                operator:
+                    operator @ (ast_types::BinOp::Plus
+                    | ast_types::BinOp::Minus
+                    | ast_types::BinOp::Times
+                    | ast_types::BinOp::Div
+                    | ast_types::BinOp::Mod
+                    | ast_types::BinOp::Join),
+                left_operand,
+                right_operand: _,
+            } = &value
+                && (!matches!(operator, ast_types::BinOp::Plus | ast_types::BinOp::Minus)
+                    | plus_assign_allowed)
+                && let ast_types::Expression::Identifier(ast_types::Identifier { path: ident }) =
+                    &**left_operand
+                && ident.len() == 1
+                && let Some(ast_types::SingleIdentifier { value: ident }) = ident.first()
+                && ident == &kind_identifier
+            {
+                let ast_types::Expression::BinOp {
+                    operator:
+                        operator @ (ast_types::BinOp::Plus
+                        | ast_types::BinOp::Minus
+                        | ast_types::BinOp::Times
+                        | ast_types::BinOp::Div
+                        | ast_types::BinOp::Mod
+                        | ast_types::BinOp::Join),
+                    left_operand: _,
+                    right_operand,
+                } = value
+                else {
+                    unreachable!()
+                };
+                return Ok((
+                    ast_types::Statement::SpecialAssignment {
+                        target: create_simple_identifier(kind_identifier),
+                        operator: match operator {
+                            ast_types::BinOp::Plus => {
+                                ast_types::SpecialAssignmentOperator::PlusAssign
+                            }
+                            ast_types::BinOp::Minus => {
+                                ast_types::SpecialAssignmentOperator::MinusAssign
+                            }
+                            ast_types::BinOp::Times => {
+                                ast_types::SpecialAssignmentOperator::TimesAssign
+                            }
+                            ast_types::BinOp::Div => {
+                                ast_types::SpecialAssignmentOperator::DivAssign
+                            }
+                            ast_types::BinOp::Mod => {
+                                ast_types::SpecialAssignmentOperator::ModAssign
+                            }
+                            ast_types::BinOp::Join => {
+                                ast_types::SpecialAssignmentOperator::JoinAssign
+                            }
+                            _ => unreachable!(),
+                        },
+                        value: *right_operand,
+                    },
+                    block.next.as_deref().map(Into::into),
+                ));
+            }
             Ok((
                 ast_types::Statement::Assignment {
-                    target: create_simple_identifier(kind.get_identifier()),
+                    target: create_simple_identifier(kind_identifier),
                     value,
                 },
                 block.next.as_deref().map(Into::into),
@@ -2344,7 +2485,8 @@ pub fn convert_special_stack_block(
                 context,
                 target_index
             );
-            if let Some(Ok(var_str)) = &var
+            if is_var
+                && let Some(Ok(var_str)) = &var
                 && let ast_types::Expression::BinOp {
                     operator:
                         // += or -= would be handled with a change_by
@@ -2588,7 +2730,3 @@ pub fn convert_special_stack_block(
         }
     }
 }
-
-// [x] var, x, y, direction, size, volume, tempo change_by -> new special block
-// [ ] var, x, y, direction, size, volume, tempo set self + something or self - something -> continue
-// [ ] assignment with binop -> special assignment operator

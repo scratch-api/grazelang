@@ -187,7 +187,7 @@ pub enum Token {
 //  - [x] Assignment operators in visitor
 //  - [x] Assignment operators in parser
 //  - [x] Assignment operator codegen
-//  - [ ] Assignment operator generation in detranspiler
+//  - [x] Assignment operator generation in detranspiler
 // Issue: #88
 
 impl std::fmt::Debug for Token {
