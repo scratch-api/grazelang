@@ -177,19 +177,6 @@ pub enum Token {
     LeftFormattedString(IString),
 }
 
-// TODO: Add `+=` etc
-//  - [x] `change_by` attribute for `SingletonReporter`s
-//  - [x] `change_by` data for `SingletonReporter`s in library_markups
-//  - [x] `change_by` attribute for variables
-//  - [x] `resolve_for_change_by` in `ResolveKnownBlock`
-//  - [x] Assignment operator tokens in lexer
-//  - [x] Assignment operators in cst & ast
-//  - [x] Assignment operators in visitor
-//  - [x] Assignment operators in parser
-//  - [x] Assignment operator codegen
-//  - [x] Assignment operator generation in detranspiler
-// Issue: #88
-
 impl std::fmt::Debug for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
