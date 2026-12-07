@@ -650,7 +650,7 @@
     "88": {
         "filepath": "grazelang/src/lexer.rs",
         "text": "- [x] `change_by` attribute for `SingletonReporter`s\n- [x] `change_by` data for `SingletonReporter`s in library_markups\n- [x] `change_by` attribute for variables\n- [x] `resolve_for_change_by` in `ResolveKnownBlock`\n- [x] Assignment operator tokens in lexer\n- [x] Assignment operators in cst & ast\n- [x] Assignment operators in visitor\n- [x] Assignment operators in parser\n- [x] Assignment operator codegen\n- [x] Assignment operator generation in detranspiler",
-        "status": "open",
+        "status": "closed",
         "lines": "L180-L191",
         "commit": "40a0b32f463274857262f73c176bde8cca1cb892",
         "title": "Add `+=` etc"
