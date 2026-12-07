@@ -2344,6 +2344,74 @@ pub fn convert_special_stack_block(
                 context,
                 target_index
             );
+            if let Some(Ok(var_str)) = &var
+                && let ast_types::Expression::BinOp {
+                    operator:
+                        // += or -= would be handled with a change_by
+                        // ast_types::BinOp::Plus
+                        // | ast_types::BinOp::Minus
+                        ast_types::BinOp::Times
+                        | ast_types::BinOp::Div
+                        | ast_types::BinOp::Mod
+                        | ast_types::BinOp::Join,
+                    left_operand,
+                    right_operand: _,
+                } = &value
+                && let ast_types::Expression::Identifier(ast_types::Identifier { path: ident }) =
+                    &**left_operand
+                && ident.len() == 1
+                && let Some(ast_types::SingleIdentifier { value: ident }) = ident.first()
+                && ident == var_str
+            {
+                let (
+                    Some(Ok(var)),
+                    ast_types::Expression::BinOp {
+                        operator:
+                            operator @ (
+                            // += or -= would be handled with a change_by
+                            // ast_types::BinOp::Plus
+                            // | ast_types::BinOp::Minus
+                            ast_types::BinOp::Times
+                            | ast_types::BinOp::Div
+                            | ast_types::BinOp::Mod
+                            | ast_types::BinOp::Join),
+                        left_operand: _,
+                        right_operand,
+                    },
+                ) = (var, value)
+                else {
+                    unreachable!()
+                };
+                return Ok((
+                    ast_types::Statement::SpecialAssignment {
+                        target: create_simple_identifier(var),
+                        operator: match operator {
+                            // += or -= would be handled with a change_by
+                            // ast_types::BinOp::Plus => {
+                            //     ast_types::SpecialAssignmentOperator::PlusAssign
+                            // }
+                            // ast_types::BinOp::Minus => {
+                            //     ast_types::SpecialAssignmentOperator::MinusAssign
+                            // }
+                            ast_types::BinOp::Times => {
+                                ast_types::SpecialAssignmentOperator::TimesAssign
+                            }
+                            ast_types::BinOp::Div => {
+                                ast_types::SpecialAssignmentOperator::DivAssign
+                            }
+                            ast_types::BinOp::Mod => {
+                                ast_types::SpecialAssignmentOperator::ModAssign
+                            }
+                            ast_types::BinOp::Join => {
+                                ast_types::SpecialAssignmentOperator::JoinAssign
+                            }
+                            _ => unreachable!(),
+                        },
+                        value: *right_operand,
+                    },
+                    block.next.as_deref().map(Into::into),
+                ));
+            }
             Ok((
                 if is_var && let Some(Ok(var)) = var {
                     ast_types::Statement::Assignment {
