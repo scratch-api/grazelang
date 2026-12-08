@@ -6,6 +6,9 @@ use logos::{Lexer, Logos};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::utils::string_escape::{
+    canonical_name_escaper, format_string_escaper, normal_string_escaper,
+};
 use crate::utils::string_unescape::{
     unescape_canonical_name, unescape_format_string, unescape_normal_string,
 };
@@ -179,70 +182,102 @@ pub enum Token {
 
 impl std::fmt::Debug for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Token::SpriteKeyword => write!(f, "\"sprite\""),
-            Token::ConfigKeyword => write!(f, "\"config\""),
-            Token::MonitorKeyword => write!(f, "\"monitor\""),
-            Token::ProcKeyword => write!(f, "\"proc\""),
-            Token::WarpKeyword => write!(f, "\"warp\""),
-            Token::NowarpKeyword => write!(f, "\"nowarp\""),
-            Token::UseKeyword => write!(f, "\"use\""),
-            Token::AsKeyword => write!(f, "\"as\""),
-            Token::LetKeyword => write!(f, "\"let\""),
-            Token::CloudKeyword => write!(f, "\"cloud\""),
-            Token::GlobalKeyword => write!(f, "\"global\""),
-            Token::LocalKeyword => write!(f, "\"local\""),
-            Token::VarKeyword => write!(f, "\"var\""),
-            Token::ListKeyword => write!(f, "\"list\""),
-            Token::LeftBrace => write!(f, "'{{'"),
-            Token::RightBrace(_) => write!(f, "'}}'"),
-            Token::LeftParens => write!(f, "'('"),
-            Token::RightParens => write!(f, "')'"),
-            Token::LeftBracket => write!(f, "'['"),
-            Token::RightBracket => write!(f, "']'"),
-            Token::Semicolon => write!(f, "';'"),
-            Token::Comma => write!(f, "','"),
-            Token::Dot => write!(f, "'.'"),
-            Token::Assign => write!(f, "'='"),
-            Token::Colon => write!(f, "':'"),
-            Token::Plus => write!(f, "'+'"),
-            Token::PlusAssign => write!(f, "\"+=\""),
-            Token::Minus => write!(f, "'-'"),
-            Token::MinusAssign => write!(f, "\"-=\""),
-            Token::Times => write!(f, "'*'"),
-            Token::TimesAssign => write!(f, "\"*=\""),
-            Token::Div => write!(f, "'/'"),
-            Token::DivAssign => write!(f, "\"/=\""),
-            Token::Mod => write!(f, "'%'"),
-            Token::ModAssign => write!(f, "\"%=\""),
-            Token::Join => write!(f, "\"++\""),
-            Token::JoinAssign => write!(f, "\"++=\""),
-            Token::Not => write!(f, "'!'"),
-            Token::LessThan => write!(f, "'<'"),
-            Token::GreaterThan => write!(f, "'>'"),
-            Token::LetterAccessLeftBracket => write!(f, "\"@[\""),
-            Token::DoubleColon => write!(f, "\"::\""),
-            Token::Exp => write!(f, "\"e^\""),
-            Token::Pow => write!(f, "\"10^\""),
-            Token::Equals => write!(f, "\"==\""),
-            Token::NotEquals => write!(f, "\"!=\""),
-            Token::LessThanOrEqual => write!(f, "\"<=\""),
-            Token::GreaterThanOrEqual => write!(f, "\">=\""),
-            Token::And => write!(f, "\"&&\""),
-            Token::Or => write!(f, "\"||\""),
-            Token::Unwrap => write!(f, "\"..\""),
-            Token::SimpleString(val) => write!(f, "\"{}\"", val),
-            Token::CanonicalIdentifier(val) => write!(f, "\"{}\"", val),
-            Token::Identifier(val) => write!(f, "\"{}\"", val),
-            Token::MacroIdentifier(val) => write!(f, "\"{}\"", val),
-            Token::DecimalInt(val) => write!(f, "\"{}\"", val),
-            Token::DecimalFloat(val) => write!(f, "\"{}\"", val),
-            Token::HexadecimalInt(val) => write!(f, "\"{}\"", val),
-            Token::OctalInt(val) => write!(f, "\"{}\"", val),
-            Token::BinaryInt(val) => write!(f, "\"{}\"", val),
-            Token::Bool(val) => write!(f, "\"{}\"", val),
-            Token::LeftFormattedString(val) => write!(f, "\"{}\"", val),
-        }
+        f.write_str(match self {
+            Token::SpriteKeyword => "\"sprite\"",
+            Token::ConfigKeyword => "\"config\"",
+            Token::MonitorKeyword => "\"monitor\"",
+            Token::ProcKeyword => "\"proc\"",
+            Token::WarpKeyword => "\"warp\"",
+            Token::NowarpKeyword => "\"nowarp\"",
+            Token::UseKeyword => "\"use\"",
+            Token::AsKeyword => "\"as\"",
+            Token::LetKeyword => "\"let\"",
+            Token::CloudKeyword => "\"cloud\"",
+            Token::GlobalKeyword => "\"global\"",
+            Token::LocalKeyword => "\"local\"",
+            Token::VarKeyword => "\"var\"",
+            Token::ListKeyword => "\"list\"",
+            Token::LeftBrace => "'{'",
+            Token::RightBrace(LexedRightBrace::Normal) => "'}'",
+            Token::LeftParens => "'('",
+            Token::RightParens => "')'",
+            Token::LeftBracket => "'['",
+            Token::RightBracket => "']'",
+            Token::Semicolon => "';'",
+            Token::Comma => "','",
+            Token::Dot => "'.'",
+            Token::Assign => "'='",
+            Token::Colon => "':'",
+            Token::Plus => "'+'",
+            Token::PlusAssign => "\"+=\"",
+            Token::Minus => "'-'",
+            Token::MinusAssign => "\"-=\"",
+            Token::Times => "'*'",
+            Token::TimesAssign => "\"*=\"",
+            Token::Div => "'/'",
+            Token::DivAssign => "\"/=\"",
+            Token::Mod => "'%'",
+            Token::ModAssign => "\"%=\"",
+            Token::Join => "\"++\"",
+            Token::JoinAssign => "\"++=\"",
+            Token::Not => "'!'",
+            Token::LessThan => "'<'",
+            Token::GreaterThan => "'>'",
+            Token::LetterAccessLeftBracket => "\"@[\"",
+            Token::DoubleColon => "\"::\"",
+            Token::Exp => "\"e^\"",
+            Token::Pow => "\"10^\"",
+            Token::Equals => "\"==\"",
+            Token::NotEquals => "\"!=\"",
+            Token::LessThanOrEqual => "\"<=\"",
+            Token::GreaterThanOrEqual => "\">=\"",
+            Token::And => "\"&&\"",
+            Token::Or => "\"||\"",
+            Token::Unwrap => "\"..\"",
+            Token::SimpleString(val) => {
+                return write!(
+                    f,
+                    "\"\\\"{}\\\"\"",
+                    normal_string_escaper(&normal_string_escaper(val).escape_to_string())
+                );
+            }
+            Token::CanonicalIdentifier(val) => {
+                return write!(
+                    f,
+                    "\"`{}`\"",
+                    normal_string_escaper(&canonical_name_escaper(val).escape_to_string())
+                );
+            }
+            Token::Identifier(val) => return write!(f, "\"{}\"", val),
+            Token::MacroIdentifier(val) => return write!(f, "\"{}!\"", val),
+            Token::DecimalInt(val) => return write!(f, "\"{}\"", val),
+            Token::DecimalFloat(val) => return write!(f, "\"{}\"", val),
+            Token::HexadecimalInt(val) => return write!(f, "\"{}\"", val),
+            Token::OctalInt(val) => return write!(f, "\"{}\"", val),
+            Token::BinaryInt(val) => return write!(f, "\"{}\"", val),
+            Token::Bool(val) => return write!(f, "\"{}\"", val),
+            Token::LeftFormattedString(val) => {
+                return write!(
+                    f,
+                    "\"\\\"{}${{\"",
+                    normal_string_escaper(&format_string_escaper(val).escape_to_string())
+                );
+            }
+            Token::RightBrace(LexedRightBrace::MiddleFormattedString(val)) => {
+                return write!(
+                    f,
+                    "\"}}{}${{\"",
+                    normal_string_escaper(&format_string_escaper(val).escape_to_string())
+                );
+            }
+            Token::RightBrace(LexedRightBrace::RightFormattedString(val)) => {
+                return write!(
+                    f,
+                    "\"}}{}\\\"\"",
+                    normal_string_escaper(&format_string_escaper(val).escape_to_string())
+                );
+            }
+        })
     }
 }
 
