@@ -109,12 +109,12 @@ impl DetranspilerTargetNamespace {
         }
         let mut new_name = String::with_capacity(name.len());
         if uppercase {
-            let (mut alphanumeric, numeric) = name
+            let (mut alphanumeric, nonalpha) = name
                 .chars()
                 .next()
-                .map(|c| (c.is_ascii_alphanumeric(), c.is_numeric()))
+                .map(|c| (c.is_ascii_alphanumeric(), !c.is_alphabetic()))
                 .unwrap_or((true, true));
-            if numeric {
+            if nonalpha {
                 new_name.push('_');
             }
             for c in name.chars() {
@@ -127,18 +127,18 @@ impl DetranspilerTargetNamespace {
                 }
             }
         } else {
-            let (mut alphanumeric, mut uppercase, numeric) = name
+            let (mut alphanumeric, mut uppercase, nonalpha) = name
                 .chars()
                 .next()
                 .map(|c| {
                     (
                         c.is_ascii_alphanumeric(),
                         c.is_ascii_uppercase(),
-                        c.is_numeric(),
+                        !c.is_alphabetic(),
                     )
                 })
                 .unwrap_or((true, false, true));
-            if numeric {
+            if nonalpha {
                 new_name.push('_');
             }
             for c in name.chars() {
