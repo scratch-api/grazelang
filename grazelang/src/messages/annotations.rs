@@ -282,7 +282,7 @@ impl Annotate for GrazeSb3GeneratorError {
     where
         F: FnMut(u32) -> SourceDescriptor<'a>,
     {
-        if matches!(self, Self::MissingStageDeclaration) {
+        if matches!(self, Self::MissingStageDeclaration | Self::PoppedEmptyStack) {
             return annotate_single(
                 groups,
                 Group::with_title(

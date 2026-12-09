@@ -130,6 +130,10 @@ pub enum GrazeSb3GeneratorError {
     #[assoc(get_secondary_message = "")]
     #[error("must declare stage")]
     MissingStageDeclaration,
+    #[assoc(internal_lint_id = "popped_empty_stack")]
+    #[assoc(get_secondary_message = "")]
+    #[error("popped empty stack")]
+    PoppedEmptyStack,
     #[assoc(internal_lint_id = "block_not_c_block")]
     #[assoc(get_secondary_message = "not a c block")]
     #[error("tried to call the identifier {identifier:?} as a c block when it was not possible")]
@@ -232,6 +236,11 @@ impl GrazeSb3GeneratorError {
             }
             GrazeSb3GeneratorError::MissingStageDeclaration => {
                 return Cow::Borrowed("stage is not declared");
+            }
+            GrazeSb3GeneratorError::PoppedEmptyStack => {
+                return Cow::Borrowed(
+                    "graze failed to create a parameter, please report this to the maintainers",
+                );
             }
             GrazeSb3GeneratorError::BlockNotCBlock { identifier } => {
                 format!("`{identifier}` cannot be used as a c block")
@@ -346,7 +355,8 @@ impl GetPos for GrazeSb3GeneratorError {
                 expression: _,
                 source,
             } => source.get_source_span(),
-            GrazeSb3GeneratorError::MissingStageDeclaration => EMPTY_SOURCE_SPAN,
+            GrazeSb3GeneratorError::MissingStageDeclaration
+            | GrazeSb3GeneratorError::PoppedEmptyStack => EMPTY_SOURCE_SPAN,
         }
     }
 }
@@ -493,8 +503,10 @@ pub struct DataNameUsage {
 
 pub fn add_bind_info(symbol: &mut Symbol, parent_target: &IString) {
     symbol.sprite_name.replace(parent_target.clone());
-    if let Some(known_block) = &mut symbol.known_block {
-        match Rc::get_mut(known_block).unwrap() {
+    if let Some(known_block) = &mut symbol.known_block
+        && let Some(known_block) = Rc::get_mut(known_block)
+    {
+        match known_block {
             KnownBlock::Variable {
                 bind_info,
                 canonical_name,
@@ -862,7 +874,7 @@ impl GrazeSb3GeneratorContext {
                 match &symbol {
                     TargetSymbolDescriptor::Var(_) => {
                         let (symbol, attachment, asset_file) =
-                            derive_related_data_of_target_symbol(
+                            match derive_related_data_of_target_symbol(
                                 &symbol,
                                 &mut rng,
                                 &mut global_namespace,
@@ -871,8 +883,14 @@ impl GrazeSb3GeneratorContext {
                                     .resources_path
                                     .as_deref()
                                     .unwrap_or(Path::new(CURRENT_DIRECTORY_STR)),
-                            )
-                            .unwrap();
+                            ) {
+                                Ok((symbol, attachment, asset_file)) => {
+                                    (symbol, attachment, asset_file)
+                                }
+                                Err(err) => {
+                                    return Err((err, parse_context.messages));
+                                }
+                            };
                         if let Some(AssetFile {
                             file_name,
                             file_path,
@@ -913,9 +931,9 @@ impl GrazeSb3GeneratorContext {
                         symbol_table.insert_child(stage_symbol, name.clone(), symbol_for_stage);
                         symbol_table.insert_child(variables_symbol, name, symbol);
                     }
-                    TargetSymbolDescriptor::List(_) => {
+                    TargetSymbolDescriptor::List(_) | TargetSymbolDescriptor::FileList(_) => {
                         let (symbol, attachment, asset_file) =
-                            derive_related_data_of_target_symbol(
+                            match derive_related_data_of_target_symbol(
                                 &symbol,
                                 &mut rng,
                                 &mut global_namespace,
@@ -924,8 +942,14 @@ impl GrazeSb3GeneratorContext {
                                     .resources_path
                                     .as_deref()
                                     .unwrap_or(Path::new(CURRENT_DIRECTORY_STR)),
-                            )
-                            .unwrap();
+                            ) {
+                                Ok((symbol, attachment, asset_file)) => {
+                                    (symbol, attachment, asset_file)
+                                }
+                                Err(err) => {
+                                    return Err((err, parse_context.messages));
+                                }
+                            };
                         if let Some(AssetFile {
                             file_name,
                             file_path,
@@ -1713,6 +1737,47 @@ macro_rules! extract_data_from_dictionary_value {
     };
 }
 
+macro_rules! pop_param {
+    ($context:expr) => {
+        if let Some(param) = $context.pop_param() {
+            param
+        } else {
+            emit_error!(GrazeSb3GeneratorError::PoppedEmptyStack, $context);
+            Param::Owned(Box::new(KnownBlock::Empty))
+        }
+    };
+}
+
+macro_rules! pop_param_result {
+    ($context:expr) => {
+        if let Some(param) = $context.pop_param() {
+            Ok(param)
+        } else {
+            emit_error!(GrazeSb3GeneratorError::PoppedEmptyStack, $context);
+            Ok(Param::Owned(Box::new(KnownBlock::Empty)))
+        }
+    };
+}
+
+macro_rules! pop_n_params {
+    ($context:expr, $n:expr) => {
+        iter::repeat_with(|| pop_param_result!($context))
+            .take($n)
+            .collect::<Result<Vec<_>, _>>()?
+    };
+}
+
+macro_rules! pop_param_stack {
+    ($context:expr) => {
+        if let Some(param) = $context.pop_param() {
+            param
+        } else {
+            emit_error!(GrazeSb3GeneratorError::PoppedEmptyStack, $context);
+            Param::BlockStack(None)
+        }
+    };
+}
+
 pub mod helpers {
     use std::{
         collections::HashMap,
@@ -1908,6 +1973,21 @@ pub mod helpers {
             Some((input_repr, default).into())
         } else {
             default.map(Into::into)
+        }
+    }
+
+    pub fn create_input_value_with_default<D>(
+        input_repr: Option<(Sb3InputRepr, IsShadow)>,
+        default: D,
+    ) -> Sb3InputValue
+    where
+        ((Sb3InputRepr, IsShadow), Option<D>): Into<Sb3InputValue>,
+        D: Into<Sb3InputValue>,
+    {
+        if let Some(input_repr) = input_repr {
+            (input_repr, Some(default)).into()
+        } else {
+            default.into()
         }
     }
 
@@ -2314,11 +2394,13 @@ pub mod helpers {
         context.scope_stack.push(HashMap::new());
         let value = action(context)?;
         let namespace = &mut context.symbol_table[Default::default()].namespace;
-        for (key, value) in context.scope_stack.pop().unwrap() {
-            if let Some(value) = value {
-                namespace.insert(key, value);
-            } else {
-                namespace.remove(&key);
+        if let Some(scope) = context.scope_stack.pop() {
+            for (key, value) in scope {
+                if let Some(value) = value {
+                    namespace.insert(key, value);
+                } else {
+                    namespace.remove(&key);
+                }
             }
         }
         Ok(value)
@@ -2629,8 +2711,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
     ) -> Result<(), GrazeSb3GeneratorError> {
         wrap_in_reporter(context, |context, parent, this_id| {
             default_visit_expression_binary_operation(self, value, context)?;
-            let (op_b_param, op_a_param) =
-                (context.pop_param().unwrap(), context.pop_param().unwrap());
+            let (op_b_param, op_a_param) = (pop_param!(context), pop_param!(context));
             let BinOpDescriptor {
                 opcode,
                 operand_a_input_name,
@@ -2713,9 +2794,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
     ) -> Result<(), GrazeSb3GeneratorError> {
         wrap_in_reporter(context, |context, parent, this_id| {
             default_visit_expression_call(self, value, context)?;
-            let reversed_args = iter::repeat_with(|| context.pop_param().unwrap())
-                .take(value.2.len())
-                .collect::<Vec<_>>();
+            let reversed_args = pop_n_params!(context, value.2.len());
             let symbol_id = get_symbol_id(context, value.0)?;
             let symbol = &context.symbol_table[symbol_id];
             let known_block = get_known_block(symbol, value.0)?.clone();
@@ -2857,7 +2936,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         ) -> Result<(Param, SourceSpan), GrazeSb3GeneratorError> {
             match value {
                 FormattedStringTree::Expression(source_span) => {
-                    Ok((context.pop_param().unwrap(), source_span))
+                    Ok((pop_param!(context), source_span))
                 }
                 FormattedStringTree::String(string) => Ok((
                     Param::Owned(Box::new(KnownBlock::PrimitiveBlock {
@@ -2975,16 +3054,14 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
     ) -> Result<(), GrazeSb3GeneratorError> {
         wrap_in_reporter(context, |context, parent, this_id| {
             default_visit_expression_get_item(self, value, context)?;
-            let index = context.pop_param().unwrap();
-
-            let inputs = if let Some(index_input_value) = create_input_value(
-                param_to_input_repr_no_menu(index, *value.2.get_source_span(), context)?,
-                Some(Sb3PrimitiveBlock::Integer(Sb3Primitive::Int128(1))),
-            ) {
-                HashMap::from([("INDEX".to_string(), index_input_value)])
-            } else {
-                HashMap::new()
-            };
+            let index = pop_param!(context);
+            let inputs = HashMap::from([(
+                "INDEX".to_string(),
+                create_input_value_with_default(
+                    param_to_input_repr_no_menu(index, *value.2.get_source_span(), context)?,
+                    Sb3PrimitiveBlock::Integer(Sb3Primitive::Int128(1)),
+                ),
+            )]);
             let symbol_id = get_symbol_id(context, value.0)?;
             let symbol = &context.symbol_table[symbol_id];
             let known_block = get_known_block(symbol, value.0)?.clone();
@@ -3024,23 +3101,19 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
     ) -> Result<(), GrazeSb3GeneratorError> {
         wrap_in_reporter(context, |context, parent, this_id| {
             default_visit_expression_get_letter(self, value, context)?;
-            let index = context.pop_param().unwrap();
-            let index_input_value = create_input_value(
+            let index = pop_param!(context);
+            let index_input_value = create_input_value_with_default(
                 param_to_input_repr_no_menu(index, *value.2.get_source_span(), context)?,
-                Some(Sb3PrimitiveBlock::PositiveInteger(Sb3Primitive::Int128(1))),
+                Sb3PrimitiveBlock::PositiveInteger(Sb3Primitive::Int128(1)),
             );
-            let string = context.pop_param().unwrap();
-            let string_input_value = create_input_value::<Sb3PrimitiveBlock>(
+            let string = pop_param!(context);
+            let string_input_value = create_input_value_with_default::<Sb3PrimitiveBlock>(
                 param_to_input_repr_no_menu(string, *value.0.get_source_span(), context)?,
-                Some("apple".into()),
+                "apple".into(),
             );
             let mut inputs = HashMap::with_capacity(2);
-            if let Some(string_input_value) = string_input_value {
-                inputs.insert("STRING".to_string(), string_input_value);
-            }
-            if let Some(index_input_value) = index_input_value {
-                inputs.insert("LETTER".to_string(), index_input_value);
-            }
+            inputs.insert("STRING".to_string(), string_input_value);
+            inputs.insert("LETTER".to_string(), index_input_value);
             add_block(
                 context,
                 &this_id,
@@ -3065,7 +3138,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
     ) -> Result<(), GrazeSb3GeneratorError> {
         wrap_in_reporter(context, |context, parent, this_id| {
             default_visit_expression_unary_operation(self, value, context)?;
-            let operand = context.pop_param().unwrap();
+            let operand = pop_param!(context);
             let UnOpDescriptor {
                 opcode,
                 operand_input_name,
@@ -3146,7 +3219,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 .ok_or_else(|| GrazeSb3GeneratorError::IdentifierNotAssignable {
                     identifier: value.0.clone(),
                 })?;
-            let assignment_value = context.pop_param().unwrap();
+            let assignment_value = pop_param!(context);
             let mut fields = HashMap::new();
             let mut inputs = HashMap::new();
             add_params(context, known_params.iter(), &mut inputs, &mut fields)?;
@@ -3189,14 +3262,14 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                             let change_by_value = match value.1 {
                                 SpecialAssignmentOperator::PlusAssign(_) => {
                                     self.visit_expression(value.2, context)?;
-                                    context.pop_param().unwrap()
+                                    pop_param!(context)
                                 }
                                 SpecialAssignmentOperator::MinusAssign(_) => {
                                     wrap_in_reporter::<_, Result<_, GrazeSb3GeneratorError>>(
                                         context,
                                         |context, parent, this_id| {
                                             self.visit_expression(value.2, context)?;
-                                            let op_b_param = context.pop_param().unwrap();
+                                            let op_b_param = pop_param!(context);
                                             let BinOpDescriptor {
                                                 opcode,
                                                 operand_a_input_name,
@@ -3281,8 +3354,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                     |context, parent, this_id| {
                         self.visit_expression_identifier(value.0, context)?;
                         self.visit_expression(value.2, context)?;
-                        let (op_b_param, op_a_param) =
-                            (context.pop_param().unwrap(), context.pop_param().unwrap());
+                        let (op_b_param, op_a_param) = (pop_param!(context), pop_param!(context));
                         let BinOpDescriptor {
                             opcode,
                             operand_a_input_name,
@@ -3356,10 +3428,8 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
             wrap_in_scope(context, |context| {
                 default_visit_statement_multi_input_control(self, value, context)
             })?;
-            let substack = context.pop_param().unwrap();
-            let reversed_args = iter::repeat_with(|| context.pop_param().unwrap())
-                .take(value.2.len())
-                .collect::<Vec<_>>();
+            let substack = pop_param_stack!(context);
+            let reversed_args = pop_n_params!(context, value.2.len());
             let arg_count = reversed_args.len();
             create_control_block(
                 context,
@@ -3388,8 +3458,8 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
             wrap_in_scope(context, |context| {
                 default_visit_statement_single_input_control(self, value, context)
             })?;
-            let substack = context.pop_param().unwrap();
-            let arg = context.pop_param().unwrap();
+            let substack = pop_param_stack!(context);
+            let arg = pop_param!(context);
             create_control_block(
                 context,
                 value.0,
@@ -3409,9 +3479,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
     ) -> Result<(), GrazeSb3GeneratorError> {
         wrap_in_statement(context, |context, parent, this_id| {
             default_visit_statement_call(self, value, context)?;
-            let reversed_args = iter::repeat_with(|| context.pop_param().unwrap())
-                .take(value.2.len())
-                .collect::<Vec<_>>();
+            let reversed_args = pop_n_params!(context, value.2.len());
             let symbol_id = get_symbol_id(context, value.0)?;
             let symbol = &context.symbol_table[symbol_id];
             let known_block = get_known_block(symbol, value.0)?.clone();
@@ -3477,7 +3545,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
             wrap_in_scope(context, |context| {
                 default_visit_statement_forever(self, value, context)
             })?;
-            let substack = context.pop_param().unwrap();
+            let substack = pop_param_stack!(context);
             create_control_block(
                 context,
                 value.0,
@@ -3497,15 +3565,15 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
     ) -> Result<(), GrazeSb3GeneratorError> {
         wrap_in_statement(context, |context, parent, this_id| {
             default_visit_statement_set_item(self, value, context)?;
-            let item_value = context.pop_param().unwrap();
-            let item_value_input_value = create_input_value::<Sb3PrimitiveBlock>(
+            let item_value = pop_param!(context);
+            let item_value_input_value = create_input_value_with_default::<Sb3PrimitiveBlock>(
                 param_to_input_repr_no_menu(item_value, *value.5.get_source_span(), context)?,
-                Some("thing".into()),
+                "thing".into(),
             );
-            let index = context.pop_param().unwrap();
-            let index_input_value = create_input_value(
+            let index = pop_param!(context);
+            let index_input_value = create_input_value_with_default(
                 param_to_input_repr_no_menu(index, *value.2.get_source_span(), context)?,
-                Some(Sb3PrimitiveBlock::Integer(Sb3Primitive::Int128(1))),
+                Sb3PrimitiveBlock::Integer(Sb3Primitive::Int128(1)),
             );
             let symbol_id = get_symbol_id(context, value.0)?;
             let symbol = &context.symbol_table[symbol_id];
@@ -3523,12 +3591,8 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 id: id.to_string(),
             };
             let mut inputs = HashMap::with_capacity(2);
-            if let Some(index_input_value) = index_input_value {
-                inputs.insert("INDEX".to_string(), index_input_value);
-            }
-            if let Some(item_value_input_value) = item_value_input_value {
-                inputs.insert("ITEM".to_string(), item_value_input_value);
-            }
+            inputs.insert("INDEX".to_string(), index_input_value);
+            inputs.insert("ITEM".to_string(), item_value_input_value);
             add_block(
                 context,
                 &this_id,
@@ -3566,8 +3630,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                         context,
                     )?;
                     self.visit_expression(value.5, context)?;
-                    let (op_b_param, op_a_param) =
-                        (context.pop_param().unwrap(), context.pop_param().unwrap());
+                    let (op_b_param, op_a_param) = (pop_param!(context), pop_param!(context));
                     let BinOpDescriptor {
                         opcode,
                         operand_a_input_name,
@@ -3612,18 +3675,18 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                     Ok(this_id.into())
                 },
             )?;
-            let item_value_input_value = create_input_value::<Sb3PrimitiveBlock>(
+            let item_value_input_value = create_input_value_with_default::<Sb3PrimitiveBlock>(
                 known_block_to_input_repr_no_menu(
                     &item_value,
                     *value.2.get_source_span(),
                     context,
                 )?,
-                Some("thing".into()),
+                "thing".into(),
             );
-            let index = context.pop_param().unwrap();
-            let index_input_value = create_input_value(
+            let index = pop_param!(context);
+            let index_input_value = create_input_value_with_default(
                 param_to_input_repr_no_menu(index, *value.2.get_source_span(), context)?,
-                Some(Sb3PrimitiveBlock::Integer(Sb3Primitive::Int128(1))),
+                Sb3PrimitiveBlock::Integer(Sb3Primitive::Int128(1)),
             );
             let symbol_id = get_symbol_id(context, value.0)?;
             let symbol = &context.symbol_table[symbol_id];
@@ -3641,12 +3704,8 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 id: id.to_string(),
             };
             let mut inputs = HashMap::with_capacity(2);
-            if let Some(index_input_value) = index_input_value {
-                inputs.insert("INDEX".to_string(), index_input_value);
-            }
-            if let Some(item_value_input_value) = item_value_input_value {
-                inputs.insert("ITEM".to_string(), item_value_input_value);
-            }
+            inputs.insert("INDEX".to_string(), index_input_value);
+            inputs.insert("ITEM".to_string(), item_value_input_value);
             add_block(
                 context,
                 &this_id,
@@ -3715,7 +3774,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 ListEntry::Expression(expression) => {
                     wrap_in_statement(context, |context, parent, this_id| {
                         self.visit_expression(expression, context)?;
-                        let param = context.pop_param().unwrap();
+                        let param = pop_param!(context);
                         let value = param_to_input_repr_no_menu(
                             param,
                             *expression.get_source_span(),
@@ -4536,16 +4595,15 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                             let value = match item {
                                 Ok(item) => {
                                     self.visit_expression(item, context)?;
-                                    let value = context.pop_param().unwrap();
-                                    create_input_value(
+                                    let value = pop_param!(context);
+                                    create_input_value_with_default(
                                         param_to_input_repr_no_menu(
                                             value,
                                             *item.get_source_span(),
                                             context,
                                         )?,
-                                        Some(Sb3PrimitiveBlock::String("".into())),
+                                        Sb3PrimitiveBlock::String("".into()),
                                     )
-                                    .unwrap()
                                 }
                                 Err(item) => Sb3InputValue::Shadow(Sb3InputRepr::PrimitiveBlock(
                                     Sb3PrimitiveBlock::String(item),
@@ -4590,7 +4648,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                         match expression {
                             Ok(item) => {
                                 self.visit_expression(item, context)?;
-                                let value = context.pop_param().unwrap();
+                                let value = pop_param!(context);
                                 add_param_to_params(
                                     context,
                                     param,
@@ -4650,7 +4708,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 };
                 let mut inputs = HashMap::with_capacity(if use_if_else { 3 } else { 2 });
                 visitor.visit_expression(&else_ifs[0].2, context)?;
-                let condition_value = context.pop_param().unwrap();
+                let condition_value = pop_param!(context);
                 if let Some(condition) = {
                     param_to_input_repr_no_menu(
                         condition_value,
@@ -4662,7 +4720,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                     inputs.insert("CONDITION".to_string(), condition);
                 }
                 visitor.visit_code_block(&else_ifs[0].3, context)?;
-                let first_branch = context.pop_param().unwrap();
+                let first_branch = pop_param_stack!(context);
                 let Param::BlockStack(first_branch) = first_branch else {
                     return Err(GrazeSb3GeneratorError::PassedNormalParamAsBlockStack {
                         param: Box::new(first_branch),
@@ -4679,7 +4737,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                     (true, _) => {
                         context.current_previous_block = None;
                         make_if_else_recursively(visitor, context, &else_ifs[1..], else_value)?;
-                        if let Some(Param::BlockStack(Some(inner_id))) = context.pop_param() {
+                        if let Param::BlockStack(Some(inner_id)) = pop_param_stack!(context) {
                             inputs.insert(
                                 "SUBSTACK2".to_string(),
                                 Sb3InputValue::NoShadow(Sb3InputRepr::Reference(inner_id)),
@@ -4689,7 +4747,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                     (false, Some(else_value)) => {
                         context.current_previous_block = None;
                         visitor.visit_code_block(&else_value.1, context)?;
-                        let else_branch = context.pop_param().unwrap();
+                        let else_branch = pop_param_stack!(context);
                         let Param::BlockStack(else_branch) = else_branch else {
                             return Err(GrazeSb3GeneratorError::PassedNormalParamAsBlockStack {
                                 param: Box::new(else_branch),
@@ -4729,7 +4787,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
             };
             let mut inputs = HashMap::with_capacity(if use_if_else { 3 } else { 2 });
             self.visit_expression(&value.0.1, context)?;
-            let condition_value = context.pop_param().unwrap();
+            let condition_value = pop_param!(context);
             if let Some(condition) = {
                 param_to_input_repr_no_menu(condition_value, *value.0.1.get_source_span(), context)?
                     .map(Into::into)
@@ -4737,7 +4795,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 inputs.insert("CONDITION".to_string(), condition);
             }
             self.visit_code_block(&value.0.2, context)?;
-            let first_branch = context.pop_param().unwrap();
+            let first_branch = pop_param_stack!(context);
             let Param::BlockStack(first_branch) = first_branch else {
                 return Err(GrazeSb3GeneratorError::PassedNormalParamAsBlockStack {
                     param: Box::new(first_branch),
@@ -4759,7 +4817,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 } else {
                     make_if_else_recursively(self, context, value.1, value.2)?;
                 }
-                if let Some(Param::BlockStack(Some(inner_id))) = context.pop_param() {
+                if let Param::BlockStack(Some(inner_id)) = pop_param_stack!(context) {
                     inputs.insert(
                         "SUBSTACK2".to_string(),
                         Sb3InputValue::NoShadow(Sb3InputRepr::Reference(inner_id.to_string())),
@@ -5140,25 +5198,18 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         wrap_in_scope(context, |context| {
             default_visit_single_input_hat_statement(self, value, context)
         })?;
-        let arg = context.pop_param().unwrap();
+        let arg = pop_param!(context);
         let mut fields = HashMap::new();
         let mut inputs = HashMap::new();
         add_params(context, known_params.iter(), &mut inputs, &mut fields)?;
-        let skip_param = if params.len() != 1 {
-            if params.is_empty() && value.1.is_empty() {
-                true
-            } else {
-                return Err(GrazeSb3GeneratorError::IncorrectParamCount {
-                    unexpected: 1,
-                    expected: params.len(),
-                    source_span: value.0.span_to(value.1),
-                });
-            }
-        } else {
-            false
-        };
-        if !skip_param {
-            let param = params.first().unwrap();
+        let param = if let [param] = params {
+            Some(param)
+        } else if params.is_empty() && value.1.is_empty() {None} else {return Err(GrazeSb3GeneratorError::IncorrectParamCount {
+            unexpected: 1,
+            expected: params.len(),
+            source_span: value.0.span_to(value.1),
+        });};
+        if let Some(param) = param {
             let prev_parent = parent.and_then(|parent| context.current_parent.replace(parent));
             add_param_to_params(
                 context,
@@ -5168,7 +5219,6 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 &mut inputs,
                 &mut fields,
             )?;
-
             context.current_parent = prev_parent;
         }
         let block = context
@@ -5226,9 +5276,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         wrap_in_scope(context, |context| {
             default_visit_multi_input_hat_statement(self, value, context)
         })?;
-        let reversed_args = iter::repeat_with(|| context.pop_param().unwrap())
-            .take(value.2.len())
-            .collect::<Vec<_>>();
+        let reversed_args = pop_n_params!(context, value.2.len());
         let mut fields = HashMap::new();
         let mut inputs = HashMap::new();
         add_params(context, known_params.iter(), &mut inputs, &mut fields)?;
@@ -5269,7 +5317,6 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         context.current_parent = None;
         context.arg_stack.clear();
         let current_target = context.current_sb3_target.as_ref().unwrap();
-
         let proc_name = value.3.value.clone();
         let proc_symbol_id = context
             .resolve_path(
@@ -5330,9 +5377,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                                             canonical_identifier
                                                 .as_ref()
                                                 .map(|value| value.name.to_string())
-                                                .unwrap_or_else(|| {
-                                                    identifier.value.to_string()
-                                                })
+                                                .unwrap_or_else(|| identifier.value.to_string())
                                                 .into(),
                                         ),
                                     )]),
@@ -5505,7 +5550,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         context.arg_stack.clear();
         default_visit_isolated_expression(self, value, context)?;
         let param_source_span = *value.1.get_source_span();
-        with_known_block!(context, context.pop_param().unwrap(), param_source_span, value => {
+        with_known_block!(context, pop_param!(context), param_source_span, value => {
             match value.resolve_for_input(param_source_span, context) {
                 grazelang_types::KnownBlockInput::PrimitiveInput(mut sb3_primitive_block) => {
                     match &mut sb3_primitive_block {
@@ -6568,3 +6613,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         default_visit_monitor_declaration(self, value, context)
     }
 }
+
+// TODO: Reduce potential panics
+//  - [ ] Reduce unwraps
+//  - [ ] Add comments for `unreachable!`
