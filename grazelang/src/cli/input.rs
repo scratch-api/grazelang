@@ -1176,17 +1176,19 @@ impl Cli {
             };
         let build_ast_time = build_ast_timer.elapsed();
         let unparse_timer = Instant::now();
-        if let Some(output_parent) = output.as_deref().and_then(Path::parent) {
-            let Ok(()) = std::fs::create_dir_all(output_parent) else {
-                single_error!(
-                    logging,
-                    GrazeDetranspilerMessage::Error(GrazeDetranspilerError::OutputDoesNotExist {
-                        path: output.unwrap(),
-                    })
-                );
-            };
-        }
         if let Err(code) = if multi_file_project {
+            if let Some(output) = output.as_deref() {
+                let Ok(()) = std::fs::create_dir_all(output) else {
+                    single_error!(
+                        logging,
+                        GrazeDetranspilerMessage::Error(
+                            GrazeDetranspilerError::OutputDoesNotExist {
+                                path: output.to_path_buf(),
+                            }
+                        )
+                    );
+                };
+            }
             unparse_multi_file(
                 ast,
                 &path,
@@ -1195,6 +1197,18 @@ impl Cli {
                 settings.formatting_settings.as_ref(),
             )
         } else {
+            if let Some(output_parent) = output.as_deref().and_then(Path::parent) {
+                let Ok(()) = std::fs::create_dir_all(output_parent) else {
+                    single_error!(
+                        logging,
+                        GrazeDetranspilerMessage::Error(
+                            GrazeDetranspilerError::OutputDoesNotExist {
+                                path: output.unwrap(),
+                            }
+                        )
+                    );
+                };
+            }
             unparse_single_file(
                 ast,
                 &path,

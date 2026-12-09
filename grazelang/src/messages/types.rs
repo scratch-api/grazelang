@@ -841,7 +841,7 @@ impl GrazeDetranspilerError {
             }
             GrazeDetranspilerError::OutputDoesNotExist { path } => {
                 format!(
-                    "output \"{}\" does not exist",
+                    "output \"{}\" does not exist, you might lack permissions to create or write to files there",
                     normal_string_escaper(&path.to_string_lossy()),
                 )
             }
