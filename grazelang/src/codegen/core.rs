@@ -6632,9 +6632,6 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 // TODO: Add tests
 // Issue: #147
 
-// TODO: Use zip compression
-// Issue: #146
-
 // TODO: Eliminate usage of `unsafe`
 // Issue: #145
 

@@ -180,7 +180,7 @@ where
         .unwrap_or(Path::new(CURRENT_DIRECTORY_STR));
     let mut path_buf = PathBuf::new();
     let options = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Stored)
+        .compression_method(CompressionMethod::Deflated)
         .unix_permissions(0o644);
     zip.start_file("project.json", options)?;
     zip.write_all(serde_json::to_string(&codegen_context.sb3)?.as_bytes())?;
