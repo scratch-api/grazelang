@@ -1081,10 +1081,50 @@
     },
     "144": {
         "filepath": "grazelang/src/codegen/core.rs",
-        "text": "- [ ] Reduce unwraps\n- [ ] Add comments for `unreachable!`",
+        "text": "- [ ] Reduce unwraps (0/139)\n- [ ] Add comments for `unreachable!` (0/38)",
         "status": "open",
-        "lines": "L6617-L6619",
-        "commit": "fbe71d93c30a1cbf4ba9f84c52c5c3a895e48929",
+        "lines": "L6617-L6620",
+        "commit": "875dc3aa5360e527f1406491521dc8f064b819b0",
         "title": "Reduce potential panics"
+    },
+    "145": {
+        "filepath": "grazelang/src/codegen/core.rs",
+        "text": "",
+        "status": "open",
+        "lines": "L6634-L6634",
+        "commit": "875dc3aa5360e527f1406491521dc8f064b819b0",
+        "title": "Eliminate usage of `unsafe`"
+    },
+    "146": {
+        "filepath": "grazelang/src/codegen/core.rs",
+        "text": "",
+        "status": "open",
+        "lines": "L6632-L6632",
+        "commit": "875dc3aa5360e527f1406491521dc8f064b819b0",
+        "title": "Use zip compression"
+    },
+    "147": {
+        "filepath": "grazelang/src/codegen/core.rs",
+        "text": "",
+        "status": "open",
+        "lines": "L6630-L6630",
+        "commit": "875dc3aa5360e527f1406491521dc8f064b819b0",
+        "title": "Add tests"
+    },
+    "148": {
+        "filepath": "grazelang/src/codegen/core.rs",
+        "text": "",
+        "status": "open",
+        "lines": "L6628-L6628",
+        "commit": "875dc3aa5360e527f1406491521dc8f064b819b0",
+        "title": "Add documentation"
+    },
+    "149": {
+        "filepath": "grazelang/src/codegen/core.rs",
+        "text": "- [ ] crate::codegen::core\n- [ ] crate::parser::core\n- [ ] crate::detranspiler::core\n- [ ] crate::detranspiler::special_blocks",
+        "status": "open",
+        "lines": "L6622-L6626",
+        "commit": "875dc3aa5360e527f1406491521dc8f064b819b0",
+        "title": "Break down large files into smaller ones"
     }
 }

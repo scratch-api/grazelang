@@ -6624,11 +6624,16 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 //  - [ ] crate::parser::core
 //  - [ ] crate::detranspiler::core
 //  - [ ] crate::detranspiler::special_blocks
+// Issue: #149
 
 // TODO: Add documentation
+// Issue: #148
 
 // TODO: Add tests
+// Issue: #147
 
 // TODO: Use zip compression
+// Issue: #146
 
 // TODO: Eliminate usage of `unsafe`
+// Issue: #145
