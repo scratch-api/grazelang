@@ -1078,5 +1078,13 @@
         "lines": "L2870-L2870",
         "commit": "05a668feab9016368e9d0b44369e990296e05cc6",
         "title": "Implement offloading big lists into files in detranspiler"
+    },
+    "144": {
+        "filepath": "grazelang/src/codegen/core.rs",
+        "text": "- [ ] Reduce unwraps\n- [ ] Add comments for `unreachable!`",
+        "status": "open",
+        "lines": "L6617-L6619",
+        "commit": "fbe71d93c30a1cbf4ba9f84c52c5c3a895e48929",
+        "title": "Reduce potential panics"
     }
 }

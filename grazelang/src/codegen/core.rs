@@ -6617,3 +6617,4 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 // TODO: Reduce potential panics
 //  - [ ] Reduce unwraps
 //  - [ ] Add comments for `unreachable!`
+// Issue: #144
