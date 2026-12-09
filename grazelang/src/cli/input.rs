@@ -258,10 +258,9 @@ pub fn parse_project_directory(path: &Path, context: &mut ParseContext) -> Conte
         let lexer = lexer::create_lexer(&graze_code);
         let mut lexer = PeekableLexer::new(lexer, file_id);
         let parsed = parser::parse_graze_program(&mut lexer, context);
-        let Ok(parsed) = parsed else {
-            if context.settings.message_setting == GrazeMessageSetting::ExitOnErrorUnlogged {
-                std::process::exit(1);
-            } else {
+        let parsed = match parsed {
+            Ok(parsed) => parsed,
+            Err(err) => {
                 source_files.insert(
                     file_id,
                     Source {
@@ -270,7 +269,7 @@ pub fn parse_project_directory(path: &Path, context: &mut ParseContext) -> Conte
                         path: current_file,
                     },
                 );
-                return Err((parsed.unwrap_err(), source_files));
+                return Err((err, source_files));
             }
         };
         program.extend(parsed.0);
@@ -372,12 +371,11 @@ pub fn parse_project_directory_for_formatter<'a>(
         let lexer = lexer::create_lexer(graze_code);
         let mut lexer = PeekableLexer::new(lexer, *index);
         let parsed = parser::parse_graze_program(&mut lexer, context);
-        let Ok(parsed) = parsed else {
-            if context.settings.message_setting == GrazeMessageSetting::ExitOnErrorUnlogged {
-                std::process::exit(1);
-            } else {
+        let parsed = match parsed {
+            Ok(parsed) => parsed,
+            Err(err) => {
                 *line_starts = lexer.lexer.extras.line_starts;
-                return Err((parsed.unwrap_err(), std::mem::take(&mut source_files)));
+                return Err((err, std::mem::take(&mut source_files)));
             }
         };
         program.insert(
@@ -431,12 +429,11 @@ pub fn parse_single_file(path: &Path, context: &mut ParseContext) -> ContextualP
     let lexer = lexer::create_lexer(&graze_code);
     let mut lexer = PeekableLexer::new(lexer, 0);
     let parsed = parser::parse_graze_program(&mut lexer, context);
-    let Ok(parsed) = parsed else {
-        if context.settings.message_setting == GrazeMessageSetting::ExitOnErrorUnlogged {
-            std::process::exit(1);
-        } else {
+    let parsed = match parsed {
+        Ok(parsed) => parsed,
+        Err(err) => {
             return Err((
-                parsed.unwrap_err(),
+                err,
                 HashMap::from([(
                     0,
                     Source {
@@ -498,11 +495,10 @@ pub fn parse_single_file_for_formatter<'a>(
         let mut lexer = PeekableLexer::new(lexer, 0);
         let parsed = parser::parse_graze_program(&mut lexer, context);
         *line_starts = lexer.lexer.extras.line_starts;
-        let Ok(parsed) = parsed else {
-            if context.settings.message_setting == GrazeMessageSetting::ExitOnErrorUnlogged {
-                std::process::exit(1);
-            } else {
-                return Err((parsed.unwrap_err(), std::mem::take(&mut source_files)));
+        let parsed = match parsed {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                return Err((err, std::mem::take(&mut source_files)));
             }
         };
         (
@@ -871,7 +867,7 @@ impl Cli {
                 GrazeMessageSetting::Errors,
             );
             Self::print_build_errors(&mut context.messages, &HashMap::new(), true);
-            std::process::exit(1);
+            return 1;
         };
         let path_is_file = path.is_file();
         context.settings.resources_path =
@@ -895,7 +891,12 @@ impl Cli {
         let (parsed, source_files) = if path.is_dir() {
             match parse_project_directory(&path, &mut context) {
                 Ok(value) => value,
-                Err((_, source_files)) => {
+                Err((err, source_files)) => {
+                    emit_message_eager_parse_context(
+                        &mut context,
+                        err.into(),
+                        GrazeMessageSetting::Errors,
+                    );
                     Self::print_build_errors(&mut context.messages, &source_files, true);
                     return 1;
                 }
@@ -903,7 +904,12 @@ impl Cli {
         } else if path_is_file {
             match parse_single_file(&path, &mut context) {
                 Ok(value) => value,
-                Err((_, source_files)) => {
+                Err((err, source_files)) => {
+                    emit_message_eager_parse_context(
+                        &mut context,
+                        err.into(),
+                        GrazeMessageSetting::Errors,
+                    );
                     Self::print_build_errors(&mut context.messages, &source_files, true);
                     return 1;
                 }
@@ -988,6 +994,17 @@ impl Cli {
         if set_extension {
             output_path.set_extension("sb3");
         }
+        if let Some(output_parent) = output_path.parent()
+            && let Err(err) = std::fs::create_dir_all(output_parent)
+        {
+            codegen::core::emit_message_eager(
+                &mut context,
+                crate::zipper::WriteIntoZipError::IoError(Rc::new(err)).into(),
+                GrazeMessageSetting::Errors,
+            );
+            Self::print_build_errors(&mut context.messages, &source_files, true);
+            return 1;
+        };
         let zip_timer = Instant::now();
         if let Err(err) = zipper::write_to_zip_path(&output_path, &context) {
             if context.settings.message_setting >= GrazeMessageSetting::ExitOnError {
@@ -1159,6 +1176,16 @@ impl Cli {
             };
         let build_ast_time = build_ast_timer.elapsed();
         let unparse_timer = Instant::now();
+        if let Some(output_parent) = output.as_deref().and_then(Path::parent) {
+            let Ok(()) = std::fs::create_dir_all(output_parent) else {
+                single_error!(
+                    logging,
+                    GrazeDetranspilerMessage::Error(GrazeDetranspilerError::OutputDoesNotExist {
+                        path: output.unwrap(),
+                    })
+                );
+            };
+        }
         if let Err(code) = if multi_file_project {
             unparse_multi_file(
                 ast,
@@ -1357,13 +1384,18 @@ impl Cli {
                 GrazeMessageSetting::Errors,
             );
             Self::print_formatter_errors(&context.messages, &unparse_messages, &source_files, true);
-            std::process::exit(1);
+            return 1;
         };
         let mut string_arena = StringArena::new();
         let (parsed, source_files) = if path.is_dir() {
             match parse_project_directory_for_formatter(&path, &mut string_arena, &mut context) {
                 Ok(value) => value,
-                Err((_, source_files)) => {
+                Err((err, source_files)) => {
+                    emit_message_eager_parse_context(
+                        &mut context,
+                        err.into(),
+                        GrazeMessageSetting::Errors,
+                    );
                     Self::print_formatter_errors(
                         &context.messages,
                         &unparse_messages,
@@ -1376,7 +1408,12 @@ impl Cli {
         } else if path_is_file {
             match parse_single_file_for_formatter(&path, &mut string_arena, &mut context) {
                 Ok(value) => value,
-                Err((_, source_files)) => {
+                Err((err, source_files)) => {
+                    emit_message_eager_parse_context(
+                        &mut context,
+                        err.into(),
+                        GrazeMessageSetting::Errors,
+                    );
                     Self::print_formatter_errors(
                         &context.messages,
                         &unparse_messages,
