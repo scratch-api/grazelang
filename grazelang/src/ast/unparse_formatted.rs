@@ -390,6 +390,7 @@ impl UnparseASTFormatted for &Expression {
                 .group()
             }
             Expression::UnOp { operator, operand } => {
+                // TODO: Require parentheses for `-(<decimal literal>)`
                 if operand.requires_parentheses_for_unops() {
                     operator
                         .into_pretty_doc(allocator, settings)
