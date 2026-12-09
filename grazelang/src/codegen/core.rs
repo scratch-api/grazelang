@@ -6641,3 +6641,4 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 // TODO: Use special visitor for codegen
 // The visitor should return parameters instead of pushing them onto a stack.
 // This would reduce the potential for bugs because of rust's type and memory safety.
+// Issue: #150

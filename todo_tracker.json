@@ -1126,5 +1126,13 @@
         "lines": "L6622-L6626",
         "commit": "875dc3aa5360e527f1406491521dc8f064b819b0",
         "title": "Break down large files into smaller ones"
+    },
+    "150": {
+        "filepath": "grazelang/src/codegen/core.rs",
+        "text": "The visitor should return parameters instead of pushing them onto a stack.\nThis would reduce the potential for bugs because of rust's type and memory safety.",
+        "status": "open",
+        "lines": "L6641-L6643",
+        "commit": "7bf71c30af3732dfd90567c52c69934b97f91a2e",
+        "title": "Use special visitor for codegen"
     }
 }
