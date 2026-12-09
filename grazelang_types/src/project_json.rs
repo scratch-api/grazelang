@@ -29,6 +29,7 @@ pub struct Sb3Target {
     pub broadcasts: HashMap<String, String>,
     pub blocks: HashMap<String, Sb3Block>,
     pub comments: HashMap<String, Sb3Comment>,
+    #[serde(default)]
     pub current_costume: usize,
     pub costumes: Vec<Sb3Costume>,
     pub sounds: Vec<Sb3Sound>,
@@ -1460,7 +1461,9 @@ pub struct Sb3Costume {
     pub data_format: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bitmap_resolution: Option<f64>,
+    #[serde(default)]
     pub rotation_center_x: f64,
+    #[serde(default)]
     pub rotation_center_y: f64,
 }
 
@@ -1471,7 +1474,9 @@ pub struct Sb3Sound {
     pub name: String,
     pub md5ext: String,
     pub data_format: String,
+    #[serde(default)]
     pub rate: f64,
+    #[serde(default)]
     pub sample_count: i64,
 }
 
