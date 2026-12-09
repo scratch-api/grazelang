@@ -6615,8 +6615,8 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 }
 
 // TODO: Reduce potential panics
-//  - [ ] Reduce unwraps (0/139)
-//  - [ ] Add comments for `unreachable!` (0/38)
+//  - [ ] Reduce unwraps (25/139)
+//  - [ ] Add comments for `unreachable!` (1/38)
 // Issue: #144
 
 // TODO: Break down large files into smaller ones

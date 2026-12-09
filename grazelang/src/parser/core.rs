@@ -1334,21 +1334,18 @@ pub mod statement {
             ) {
                 break None;
             }
-            let mut start_pos = None::<(usize, usize)>;
+            let start_pos = peek_token_start(token_stream);
             let scope = match peek_token!(token_stream) {
                 Token::GlobalKeyword => {
                     skip_token!(token_stream);
-                    start_pos = Some(get_token_start(token_stream));
                     variant_from_stream_pos!(token_stream => DataDeclarationScope::Global)
                 }
                 Token::LocalKeyword => {
                     skip_token!(token_stream);
-                    start_pos = Some(get_token_start(token_stream));
                     variant_from_stream_pos!(token_stream => DataDeclarationScope::Local)
                 }
                 Token::CloudKeyword => {
                     skip_token!(token_stream);
-                    start_pos = Some(get_token_start(token_stream));
                     variant_from_stream_pos!(token_stream => DataDeclarationScope::Cloud)
                 }
                 _ => DataDeclarationScope::Unset,
@@ -1356,32 +1353,26 @@ pub mod statement {
             let dec_type = match peek_token!(token_stream) {
                 Token::VarKeyword => {
                     skip_token!(token_stream);
-                    start_pos.get_or_insert_with(|| get_token_start(token_stream));
                     variant_from_stream_pos!(token_stream => SingleDataDeclarationType::Var)
                 }
                 Token::ListKeyword => {
                     skip_token!(token_stream);
-                    start_pos.get_or_insert_with(|| get_token_start(token_stream));
                     variant_from_stream_pos!(token_stream => SingleDataDeclarationType::List)
                 }
                 _ => SingleDataDeclarationType::Unset,
             };
             let canonical_identifier = consume_and_use_if!(token_stream, Token::CanonicalIdentifier(value) => {
                 let value = value.clone();
-                start_pos.get_or_insert_with(|| get_token_start(token_stream));
                 CanonicalIdentifier {
                     name: value,
                     source_span: get_token_source_span(token_stream),
                 }
             });
             let identifier = match next_token!(token_stream) {
-                Token::Identifier(value) => {
-                    start_pos.get_or_insert_with(|| get_token_start(token_stream));
-                    SingleIdentifier {
-                        value,
-                        source_span: get_token_source_span(token_stream),
-                    }
-                }
+                Token::Identifier(value) => SingleIdentifier {
+                    value,
+                    source_span: get_token_source_span(token_stream),
+                },
                 token => match (scope, dec_type, canonical_identifier) {
                     (DataDeclarationScope::Unset, SingleDataDeclarationType::Unset, None) => {
                         emit_unexpected_token!(
@@ -1592,7 +1583,7 @@ pub mod statement {
                                     errors.push(err);
                                     String::new()
                                 }),
-                                source_span: token_stream.span_from_previous_to_current(start_pos.unwrap())
+                                source_span: token_stream.span_from_previous_to_current(start_pos)
                             })
                         } else {
                             let value = if values_are_initial_values {
@@ -1694,14 +1685,14 @@ pub mod statement {
                             None,
                             canonical_identifier,
                             identifier,
-                            token_stream.span_from_previous_to_current(start_pos.unwrap()),
+                            token_stream.span_from_previous_to_current(start_pos),
                         ),
                         DefaultDataDeclarationType::List => SingleDataDeclaration::EmptyList(
                             scope,
                             None,
                             canonical_identifier,
                             identifier,
-                            token_stream.span_from_previous_to_current(start_pos.unwrap()),
+                            token_stream.span_from_previous_to_current(start_pos),
                         ),
                     },
                     SingleDataDeclarationType::Var(p) => SingleDataDeclaration::EmptyVariable(
@@ -1709,14 +1700,14 @@ pub mod statement {
                         Some(VarKeyword(p)),
                         canonical_identifier,
                         identifier,
-                        token_stream.span_from_previous_to_current(start_pos.unwrap()),
+                        token_stream.span_from_previous_to_current(start_pos),
                     ),
                     SingleDataDeclarationType::List(p) => SingleDataDeclaration::EmptyList(
                         scope,
                         Some(ListKeyword(p)),
                         canonical_identifier,
                         identifier,
-                        token_stream.span_from_previous_to_current(start_pos.unwrap()),
+                        token_stream.span_from_previous_to_current(start_pos),
                     ),
                 },
                 DeclarationValue::Var(assignment_operator, literal) => {
@@ -1731,7 +1722,7 @@ pub mod statement {
                         identifier,
                         assignment_operator,
                         literal,
-                        token_stream.span_from_previous_to_current(start_pos.unwrap()),
+                        token_stream.span_from_previous_to_current(start_pos),
                     )
                 }
                 DeclarationValue::List(assignment_operator, left_brace, items, right_brace) => {
@@ -1748,7 +1739,7 @@ pub mod statement {
                         left_brace,
                         items,
                         right_brace,
-                        token_stream.span_from_previous_to_current(start_pos.unwrap()),
+                        token_stream.span_from_previous_to_current(start_pos),
                     )
                 }
                 DeclarationValue::FileList(assignment_operator, file_keyword, expression) => {
@@ -1764,11 +1755,11 @@ pub mod statement {
                         assignment_operator,
                         file_keyword,
                         expression,
-                        token_stream.span_from_previous_to_current(start_pos.unwrap()),
+                        token_stream.span_from_previous_to_current(start_pos),
                     )
                 }
             };
-            outer_start_pos.get_or_insert(start_pos.unwrap());
+            outer_start_pos.get_or_insert(start_pos);
             let comma = match peek_token!(token_stream) {
                 Token::Comma => {
                     skip_token!(token_stream);
@@ -1809,21 +1800,18 @@ pub mod statement {
             "\"let\""
         );
         let let_keyword_position = get_token_source_span(token_stream);
-        let mut start_pos = None::<SourceSpan>;
+        let start_pos = peek_token_start(token_stream);
         let scope = match peek_token!(token_stream) {
             Token::GlobalKeyword => {
                 skip_token!(token_stream);
-                start_pos = variant_from_stream_pos!(token_stream => Some);
                 variant_from_stream_pos!(token_stream => DataDeclarationScope::Global)
             }
             Token::LocalKeyword => {
                 skip_token!(token_stream);
-                start_pos = variant_from_stream_pos!(token_stream => Some);
                 variant_from_stream_pos!(token_stream => DataDeclarationScope::Local)
             }
             Token::CloudKeyword => {
                 skip_token!(token_stream);
-                start_pos = variant_from_stream_pos!(token_stream => Some);
                 variant_from_stream_pos!(token_stream => DataDeclarationScope::Cloud)
             }
             _ => DataDeclarationScope::Unset,
@@ -1831,18 +1819,15 @@ pub mod statement {
         let dec_type = match peek_token!(token_stream) {
             Token::VarKeyword => {
                 skip_token!(token_stream);
-                start_pos.get_or_insert_with(|| get_token_source_span(token_stream));
                 variant_from_stream_pos!(token_stream => SingleDataDeclarationType::Var)
             }
             Token::ListKeyword => {
                 skip_token!(token_stream);
-                start_pos.get_or_insert_with(|| get_token_source_span(token_stream));
                 variant_from_stream_pos!(token_stream => SingleDataDeclarationType::List)
             }
             Token::Identifier(value) if value.as_str() == "vars" => {
                 skip_token!(token_stream);
                 let vars_keyword = from_stream_pos::<VarsKeyword, _>(token_stream);
-                start_pos.get_or_insert_with(|| get_token_source_span(token_stream));
                 let left_brace = expect_token!(
                     token_stream,
                     Token::LeftBrace => from_stream_pos::<LeftBrace, _>(token_stream),
@@ -1871,7 +1856,7 @@ pub mod statement {
                         left_brace,
                         declarations,
                         right_brace,
-                        token_stream.span_from_previous_to_current(start_pos.unwrap().0.0),
+                        token_stream.span_from_previous_to_current(start_pos),
                     ),
                     token_stream.span_from_previous_to_current(let_keyword_position.0.0),
                 ));
@@ -1879,7 +1864,6 @@ pub mod statement {
             Token::Identifier(value) if value.as_str() == "lists" => {
                 skip_token!(token_stream);
                 let lists_keyword = from_stream_pos::<ListsKeyword, _>(token_stream);
-                start_pos.get_or_insert_with(|| get_token_source_span(token_stream));
                 let left_brace = expect_token!(
                     token_stream,
                     Token::LeftBrace => from_stream_pos::<LeftBrace, _>(token_stream),
@@ -1908,7 +1892,7 @@ pub mod statement {
                         left_brace,
                         declarations,
                         right_brace,
-                        token_stream.span_from_previous_to_current(start_pos.unwrap().0.0),
+                        token_stream.span_from_previous_to_current(start_pos),
                     ),
                     token_stream.span_from_previous_to_current(let_keyword_position.0.0),
                 ));
@@ -1916,7 +1900,6 @@ pub mod statement {
             Token::LeftParens => {
                 skip_token!(token_stream);
                 let left_parens = from_stream_pos::<LeftParens, _>(token_stream);
-                start_pos.get_or_insert_with(|| get_token_source_span(token_stream));
                 let declarations = parse_inner_single_declarations(
                     token_stream,
                     context,
@@ -1937,7 +1920,7 @@ pub mod statement {
                         left_parens,
                         declarations,
                         right_parens,
-                        token_stream.span_from_previous_to_current(start_pos.unwrap().0.0),
+                        token_stream.span_from_previous_to_current(start_pos),
                     ),
                     token_stream.span_from_previous_to_current(let_keyword_position.0.0),
                 ));
@@ -1946,20 +1929,16 @@ pub mod statement {
         };
         let canonical_identifier = consume_and_use_if!(token_stream, Token::CanonicalIdentifier(value) => {
             let value = value.clone();
-            start_pos.get_or_insert_with(|| get_token_source_span(token_stream));
             CanonicalIdentifier {
                 name: value,
                 source_span: get_token_source_span(token_stream),
             }
         });
         let identifier = match next_token!(token_stream) {
-            Token::Identifier(value) => {
-                start_pos.get_or_insert_with(|| get_token_source_span(token_stream));
-                SingleIdentifier {
-                    value,
-                    source_span: get_token_source_span(token_stream),
-                }
-            }
+            Token::Identifier(value) => SingleIdentifier {
+                value,
+                source_span: get_token_source_span(token_stream),
+            },
             token => match (scope, dec_type, canonical_identifier) {
                 (DataDeclarationScope::Unset, SingleDataDeclarationType::Unset, None) => {
                     emit_unexpected_token!(
@@ -2097,7 +2076,7 @@ pub mod statement {
                                     errors.push(err);
                                     String::new()
                                 }),
-                                source_span: token_stream.span_from_previous_to_current(start_pos.unwrap().0.0)
+                                source_span: token_stream.span_from_previous_to_current(start_pos)
                             })
                         }
                         else {
@@ -2199,21 +2178,21 @@ pub mod statement {
                     None,
                     canonical_identifier,
                     identifier,
-                    token_stream.span_from_previous_to_current(start_pos.unwrap().0.0),
+                    token_stream.span_from_previous_to_current(start_pos),
                 ),
                 SingleDataDeclarationType::Var(p) => SingleDataDeclaration::EmptyVariable(
                     scope,
                     Some(VarKeyword(p)),
                     canonical_identifier,
                     identifier,
-                    token_stream.span_from_previous_to_current(start_pos.unwrap().0.0),
+                    token_stream.span_from_previous_to_current(start_pos),
                 ),
                 SingleDataDeclarationType::List(p) => SingleDataDeclaration::EmptyList(
                     scope,
                     Some(ListKeyword(p)),
                     canonical_identifier,
                     identifier,
-                    token_stream.span_from_previous_to_current(start_pos.unwrap().0.0),
+                    token_stream.span_from_previous_to_current(start_pos),
                 ),
             },
             DeclarationValue::Var(assignment_operator, literal) => SingleDataDeclaration::Variable(
@@ -2227,7 +2206,7 @@ pub mod statement {
                 identifier,
                 assignment_operator,
                 literal,
-                token_stream.span_from_previous_to_current(start_pos.unwrap().0.0),
+                token_stream.span_from_previous_to_current(start_pos),
             ),
             DeclarationValue::List(assignment_operator, left_brace, items, right_brace) => {
                 SingleDataDeclaration::List(
@@ -2243,7 +2222,7 @@ pub mod statement {
                     left_brace,
                     items,
                     right_brace,
-                    token_stream.span_from_previous_to_current(start_pos.unwrap().0.0),
+                    token_stream.span_from_previous_to_current(start_pos),
                 )
             }
             DeclarationValue::FileList(assignment_operator, file_keyword, expression) => {
@@ -2259,7 +2238,7 @@ pub mod statement {
                     assignment_operator,
                     file_keyword,
                     expression,
-                    token_stream.span_from_previous_to_current(start_pos.unwrap().0.0),
+                    token_stream.span_from_previous_to_current(start_pos),
                 )
             }
         };
@@ -2478,10 +2457,8 @@ pub mod statement {
         if expressions.len() == 1
             && expressions.tail_value.is_some()
             && let Some(binop) = expression::parse_binary_operation(token_stream, context)?
+            && let Some(expression) = expressions.tail_value
         {
-            let Some(expression) = expressions.tail_value else {
-                unreachable!();
-            };
             let source_span = left_parens.span_to(&right_parens);
             let mut expressions = VecDeque::from([Expression::Parentheses(
                 left_parens,
@@ -2491,13 +2468,10 @@ pub mod statement {
             )]);
             let mut binops = VecDeque::from([binop]);
             loop {
-                expressions.push_back(expression::parse_expression_without_binops(
-                    token_stream,
-                    context,
-                )?);
+                let mut new_expression =
+                    expression::parse_expression_without_binops(token_stream, context)?;
                 while let Some(left_bracket) = consume_if!(token_stream, Token::LetterAccessLeftBracket => from_stream_pos::<cst::LetterAccessLeftBracket, _>(token_stream))
                 {
-                    let string_expression = expressions.pop_back().unwrap();
                     let inner_expression = parse_expression(token_stream, context)?;
                     let right_bracket = expect_token!(
                         token_stream,
@@ -2505,15 +2479,16 @@ pub mod statement {
                         "Expected ']'.",
                         "']'"
                     );
-                    let source_span = string_expression.span_to_end(get_token_end(token_stream));
-                    expressions.push_back(Expression::GetLetter(
-                        Box::new(string_expression),
+                    let source_span = new_expression.span_to_end(get_token_end(token_stream));
+                    new_expression = Expression::GetLetter(
+                        Box::new(new_expression),
                         left_bracket,
                         Box::new(inner_expression),
                         right_bracket,
                         source_span,
-                    ));
+                    );
                 }
+                expressions.push_back(new_expression);
                 binops.push_back(
                     match expression::parse_binary_operation(token_stream, context)? {
                         Some(value) => value,
@@ -4054,13 +4029,10 @@ pub fn parse_sprite_statement<T: PeekableTokenStream>(
                         )]);
                         let mut binops = VecDeque::from([binop]);
                         loop {
-                            expressions.push_back(expression::parse_expression_without_binops(
-                                token_stream,
-                                context,
-                            )?);
+                            let mut new_expression =
+                                expression::parse_expression_without_binops(token_stream, context)?;
                             while let Some(left_bracket) = consume_if!(token_stream, Token::LetterAccessLeftBracket => from_stream_pos::<cst::LetterAccessLeftBracket, _>(token_stream))
                             {
-                                let string_expression = expressions.pop_back().unwrap();
                                 let inner_expression = parse_expression(token_stream, context)?;
                                 let right_bracket = expect_token!(
                                     token_stream,
@@ -4069,15 +4041,16 @@ pub fn parse_sprite_statement<T: PeekableTokenStream>(
                                     "']'"
                                 );
                                 let source_span =
-                                    string_expression.span_to_end(get_token_end(token_stream));
-                                expressions.push_back(Expression::GetLetter(
-                                    Box::new(string_expression),
+                                    new_expression.span_to_end(get_token_end(token_stream));
+                                new_expression = Expression::GetLetter(
+                                    Box::new(new_expression),
                                     left_bracket,
                                     Box::new(inner_expression),
                                     right_bracket,
                                     source_span,
-                                ));
+                                );
                             }
+                            expressions.push_back(new_expression);
                             binops.push_back(
                                 match expression::parse_binary_operation(token_stream, context)? {
                                     Some(value) => value,
@@ -4482,13 +4455,10 @@ pub fn parse_stage_statement<T: PeekableTokenStream>(
                         )]);
                         let mut binops = VecDeque::from([binop]);
                         loop {
-                            expressions.push_back(expression::parse_expression_without_binops(
-                                token_stream,
-                                context,
-                            )?);
+                            let mut new_expression =
+                                expression::parse_expression_without_binops(token_stream, context)?;
                             while let Some(left_bracket) = consume_if!(token_stream, Token::LetterAccessLeftBracket => from_stream_pos::<cst::LetterAccessLeftBracket, _>(token_stream))
                             {
-                                let string_expression = expressions.pop_back().unwrap();
                                 let inner_expression = parse_expression(token_stream, context)?;
                                 let right_bracket = expect_token!(
                                     token_stream,
@@ -4497,15 +4467,16 @@ pub fn parse_stage_statement<T: PeekableTokenStream>(
                                     "']'"
                                 );
                                 let source_span =
-                                    string_expression.span_to_end(get_token_end(token_stream));
-                                expressions.push_back(Expression::GetLetter(
-                                    Box::new(string_expression),
+                                    new_expression.span_to_end(get_token_end(token_stream));
+                                new_expression = Expression::GetLetter(
+                                    Box::new(new_expression),
                                     left_bracket,
                                     Box::new(inner_expression),
                                     right_bracket,
                                     source_span,
-                                ));
+                                );
                             }
+                            expressions.push_back(new_expression);
                             binops.push_back(
                                 match expression::parse_binary_operation(token_stream, context)? {
                                     Some(value) => value,
@@ -4742,7 +4713,11 @@ pub fn parse_top_level_statement<T: PeekableTokenStream>(
         Token::Identifier(value) if value.as_str() == "stage" => {
             let stage_keyword = from_stream_pos::<cst::StageKeyword, _>(token_stream);
             let start_pos = get_token_start(token_stream);
-            context.next_target = Some(context.parsed_targets.swap_remove_front(0).unwrap());
+            context.next_target = Some(context.parsed_targets.pop_front().unwrap_or_else(|| {
+                context::Target::Stage {
+                    symbols: std::collections::HashMap::new(),
+                }
+            }));
             let return_value = Ok(TopLevelStatement::Stage(
                 stage_keyword,
                 try_or_emit_message!(
@@ -4756,7 +4731,12 @@ pub fn parse_top_level_statement<T: PeekableTokenStream>(
                 consume_if!(token_stream, Token::Semicolon => from_stream_pos::<cst::Semicolon, _>(token_stream)),
                 token_stream.span_from_previous_to_current(start_pos),
             ));
-            let stage = context.next_target.take().unwrap();
+            let stage = context
+                .next_target
+                .take()
+                .unwrap_or_else(|| context::Target::Stage {
+                    symbols: std::collections::HashMap::new(),
+                });
             context.parsed_targets.push_front(stage);
             return_value
         }
@@ -4833,7 +4813,10 @@ pub fn parse_top_level_statement<T: PeekableTokenStream>(
                 consume_if!(token_stream, Token::Semicolon => from_stream_pos::<cst::Semicolon, _>(token_stream)),
                 token_stream.span_from_previous_to_current(start_pos),
             ));
-            let target = context.next_target.take().unwrap();
+            let Some(target) = context.next_target.take() else {
+                unreachable!() // `next_target` is only set to None while parsing a top level statement and
+                // top level statements are never recursive
+            };
             context.parsed_targets.push_back(target);
             return_val
         }
