@@ -28,6 +28,7 @@ pub struct Sb3Target {
     pub lists: HashMap<String, Sb3ListDeclaration>,
     pub broadcasts: HashMap<String, String>,
     pub blocks: HashMap<String, Sb3Block>,
+    #[serde(default)]
     pub comments: HashMap<String, Sb3Comment>,
     #[serde(default)]
     pub current_costume: usize,
@@ -589,7 +590,9 @@ pub struct Sb3NormalBlock {
     pub opcode: String,
     pub next: Option<String>,
     pub parent: Option<String>,
+    #[serde(default)]
     pub inputs: HashMap<String, Sb3InputValue>,
+    #[serde(default)]
     pub fields: HashMap<String, Sb3FieldValue>,
     pub shadow: bool,
     pub top_level: bool,
