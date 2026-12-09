@@ -1098,7 +1098,7 @@
     "146": {
         "filepath": "grazelang/src/codegen/core.rs",
         "text": "",
-        "status": "open",
+        "status": "closed",
         "lines": "L6632-L6632",
         "commit": "875dc3aa5360e527f1406491521dc8f064b819b0",
         "title": "Use zip compression"
