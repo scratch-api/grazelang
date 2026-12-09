@@ -1134,5 +1134,13 @@
         "lines": "L6641-L6643",
         "commit": "7bf71c30af3732dfd90567c52c69934b97f91a2e",
         "title": "Use special visitor for codegen"
+    },
+    "151": {
+        "filepath": "grazelang/src/ast/unparse_formatted.rs",
+        "text": "",
+        "status": "open",
+        "lines": "L393-L393",
+        "commit": "05d25cf23107befa367c7c69f8f799ffefaae088",
+        "title": "Require parentheses for `-(<decimal literal>)`"
     }
 }
