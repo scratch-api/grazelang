@@ -1750,8 +1750,9 @@ impl From<((Sb3InputRepr, IsShadow), Option<Cow<'_, Sb3PrimitiveBlock>>)> for Sb
                     Sb3PrimitiveBlock::Broadcast { .. } => {
                         return Self::Shadow(Sb3InputRepr::PrimitiveBlock(primitive_block));
                     }
-                    Sb3PrimitiveBlock::Variable { .. } => unreachable!(),
-                    Sb3PrimitiveBlock::List { .. } => unreachable!(),
+                    Sb3PrimitiveBlock::Variable { .. } | Sb3PrimitiveBlock::List { .. } => {
+                        unreachable!()
+                    }
                 };
                 return Self::Shadow(Sb3InputRepr::PrimitiveBlock(match &*shadow {
                     Sb3PrimitiveBlock::Number(..) => Sb3PrimitiveBlock::Number(sb3_primitive),

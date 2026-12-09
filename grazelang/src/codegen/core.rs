@@ -6615,6 +6615,20 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 }
 
 // TODO: Reduce potential panics
-//  - [ ] Reduce unwraps
-//  - [ ] Add comments for `unreachable!`
+//  - [ ] Reduce unwraps (0/139)
+//  - [ ] Add comments for `unreachable!` (0/38)
 // Issue: #144
+
+// TODO: Break down large files into smaller ones
+//  - [ ] crate::codegen::core
+//  - [ ] crate::parser::core
+//  - [ ] crate::detranspiler::core
+//  - [ ] crate::detranspiler::special_blocks
+
+// TODO: Add documentation
+
+// TODO: Add tests
+
+// TODO: Use zip compression
+
+// TODO: Eliminate usage of `unsafe`
