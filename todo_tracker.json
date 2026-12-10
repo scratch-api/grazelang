@@ -1081,16 +1081,16 @@
     },
     "144": {
         "filepath": "grazelang/src/codegen/core.rs",
-        "text": "- [ ] Reduce unwraps (25/139)\n- [ ] Add comments for `unreachable!` (1/38)",
+        "text": "- [ ] Reduce unwraps (25/139)\n- [ ] Add comments for `unreachable!` (4/41)",
         "status": "open",
         "lines": "L6617-L6620",
-        "commit": "6584c9458e71640a8eb5101f9c45e8d990b163d3",
+        "commit": "de2918e957e6eab33d7fc5259bbb61e620d61053",
         "title": "Reduce potential panics"
     },
     "145": {
         "filepath": "grazelang/src/codegen/core.rs",
         "text": "",
-        "status": "open",
+        "status": "closed",
         "lines": "L6634-L6634",
         "commit": "875dc3aa5360e527f1406491521dc8f064b819b0",
         "title": "Eliminate usage of `unsafe`"
