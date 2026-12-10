@@ -128,18 +128,19 @@ impl<'a> StringEscaper<'a> {
             '\u{000c}' => 'f',
             c @ '\u{0000}'..='\u{001f}' => return Self::escaped_code(c as u8, buf),
             _ => return c.encode_utf8(buf),
-        } as u8;
-        unsafe { Self::escaped_single_character(c, buf) }
+        };
+        Self::escaped_single_character(c, buf)
     }
 
-    /// `c` needs to be a valid one byte character
-    unsafe fn escaped_single_character(c: u8, buf: &mut [u8; 6]) -> &str {
+    fn escaped_single_character(c: char, buf: &mut [u8; 6]) -> &str {
         buf[0] = b'\\';
-        buf[1] = c;
-        let buf = &buf[..2];
-        // SAFETY: First byte is the one byte character '\\' and the second byte is a valid one byte character.
-        // Therefore the buffer contains valid utf-8.
-        unsafe { str::from_utf8_unchecked(buf) }
+        let c_len = c.encode_utf8(&mut buf[1..]).len();
+        let buf = &buf[..1 + c_len];
+        let Ok(value) = str::from_utf8(buf) else {
+            unreachable!() // First byte is the one byte character '\\' and the following bytes form a valid utf-8 character.
+            // Therefore the buffer contains valid utf-8.
+        };
+        value
     }
 
     fn escaped_code(code: u8, buf: &mut [u8; 6]) -> &str {
@@ -147,11 +148,13 @@ impl<'a> StringEscaper<'a> {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         buf[4] = HEX[(code >> 4) as usize];
         buf[5] = HEX[(code & 15) as usize];
-        // SAFETY: First four bytes are one byte characters and the next two chars are elements of HEX.
-        // HEX consists of one byte characters.
-        // The length of the buffer is 6 bytes or 4 bytes + 2 bytes.
-        // Therefore the buffer contains valid utf-8.
-        unsafe { str::from_utf8_unchecked(buf) }
+        let Ok(value) = str::from_utf8(buf) else {
+            unreachable!() // First four bytes are one byte characters and the next two chars are elements of HEX.
+            // HEX consists of one byte characters.
+            // The length of the buffer is 6 bytes or 4 bytes + 2 bytes.
+            // Therefore the buffer contains valid utf-8.
+        };
+        value
     }
 }
 

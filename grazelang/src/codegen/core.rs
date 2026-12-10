@@ -6616,7 +6616,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 
 // TODO: Reduce potential panics
 //  - [ ] Reduce unwraps (25/139)
-//  - [ ] Add comments for `unreachable!` (1/38)
+//  - [ ] Add comments for `unreachable!` (4/41)
 // Issue: #144
 
 // TODO: Break down large files into smaller ones
@@ -6631,9 +6631,6 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 
 // TODO: Add tests
 // Issue: #147
-
-// TODO: Eliminate usage of `unsafe`
-// Issue: #145
 
 // TODO: Use special visitor for codegen
 // The visitor should return parameters instead of pushing them onto a stack.

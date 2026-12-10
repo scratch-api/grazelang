@@ -170,16 +170,6 @@ impl StringArena {
     pub fn new() -> Self {
         Self::default()
     }
-    pub fn allocate_str<'a>(&'a mut self, string: &str) -> (usize, &'a str) {
-        let start = self.value.len();
-        self.value.push_str(string);
-        let end = self.value.len();
-        self.entries.push(start..end);
-        // SAFETY: `String::push_str` was just used to add `string` to `self.value`.
-        // The bounds are determined by the state of `self.value` before and after the `String::push_str` call.
-        let string = unsafe { self.value.get_unchecked(start..end) };
-        (self.entries.len() - 1, string)
-    }
     pub fn allocate_from_io<'a, R>(&'a mut self, io: &mut R) -> std::io::Result<(usize, &'a str)>
     where
         R: std::io::Read,
@@ -189,9 +179,9 @@ impl StringArena {
             Ok(_) => {
                 let end = self.value.len();
                 self.entries.push(start..end);
-                // SAFETY: `std::io::Read::read_to_string` was just successfully used to read the io to `self.value`.
-                // The bounds are determined by the state of `self.value` before and after the `std::io::Read::read_to_string` call.
-                let string = unsafe { self.value.get_unchecked(start..end) };
+                let Some(string) = self.value.get(start..end) else {
+                    unreachable!() // read_to_string returns an error if there is an encoding error
+                };
                 Ok((self.entries.len() - 1, string))
             }
             Err(err) => {
@@ -201,10 +191,7 @@ impl StringArena {
         }
     }
     pub fn get_str(&self, index: usize) -> Option<&str> {
-        let range = self.entries.get(index)?.clone();
-        // SAFETY: The ranges can only be pushed by internal functions.
-        // These functions also create a `&str` with `self.value.get_unchecked` over the same range.
-        Some(unsafe { self.value.get_unchecked(range) })
+        self.value.get(self.entries.get(index)?.clone())
     }
     pub fn len(&self) -> usize {
         self.entries.len()
