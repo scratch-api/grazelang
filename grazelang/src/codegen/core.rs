@@ -840,9 +840,11 @@ impl GrazeSb3GeneratorContext {
                 symbol_table.insert_child(target_symbol, key, symbol);
             }
         }
-        let stage_symbol = symbol_table
+        let Some(stage_symbol) = symbol_table
             .get_child(targets_symbol, STAGE_ISTRING)
-            .unwrap();
+        else {
+            unreachable!() // There is always a stage
+        };
         let broadcasts_symbol = symbol_table.new_child_symbol(
             root_symbol,
             literal!("broadcasts"),
@@ -3857,10 +3859,16 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         }
         #[derive(Debug, Clone, PartialEq)]
         enum SingleAssignment<'a> {
-            Var(Scope, IString, Result<&'a Expression, Sb3Primitive>),
+            Var(
+                Scope,
+                IString,
+                &'a SingleIdentifier,
+                Result<&'a Expression, Sb3Primitive>,
+            ),
             List(
                 Scope,
                 IString,
+                &'a SingleIdentifier,
                 (Vec<Result<&'a Expression, Sb3Primitive>>, SourceSpan),
             ),
         }
@@ -3932,7 +3940,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                                 identifier,
                                 data_name_usage,
                             );
-                            SingleAssignment::Var(scope, var, Ok(expression))
+                            SingleAssignment::Var(scope, var, identifier, Ok(expression))
                         }
                         cst::SingleDataDeclaration::EmptyVariable(
                             my_scope,
@@ -3989,7 +3997,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                                 identifier,
                                 data_name_usage,
                             );
-                            SingleAssignment::Var(scope, var, Err("".into()))
+                            SingleAssignment::Var(scope, var, identifier, Err("".into()))
                         }
                         cst::SingleDataDeclaration::List(
                             my_scope,
@@ -4050,7 +4058,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                                 identifier,
                                 data_name_usage,
                             );
-                            SingleAssignment::List(scope, list, {
+                            SingleAssignment::List(scope, list, identifier, {
                                 let mut values = Vec::with_capacity(items.len());
                                 for (value, _) in items {
                                     match value {
@@ -4136,7 +4144,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                                 fs::File,
                                 io::{BufRead, BufReader},
                             };
-                            SingleAssignment::List(scope, list, {
+                            SingleAssignment::List(scope, list, identifier, {
                                 let path = extend_path_safely(
                                     context
                                         .settings
@@ -4221,7 +4229,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                                 identifier,
                                 data_name_usage,
                             );
-                            SingleAssignment::List(scope, list, Default::default())
+                            SingleAssignment::List(scope, list, identifier, Default::default())
                         }
                     })
                 })
@@ -4278,7 +4286,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                             identifier,
                             data_name_usage,
                         );
-                        SingleAssignment::Var(scope, var, Ok(expression))
+                        SingleAssignment::Var(scope, var, identifier, Ok(expression))
                     }
                     cst::SingleDataDeclaration::EmptyVariable(
                         my_scope,
@@ -4327,7 +4335,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                             identifier,
                             data_name_usage,
                         );
-                        SingleAssignment::Var(scope, var, Err("".into()))
+                        SingleAssignment::Var(scope, var, identifier, Err("".into()))
                     }
                     cst::SingleDataDeclaration::List(
                         my_scope,
@@ -4380,7 +4388,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                             identifier,
                             data_name_usage,
                         );
-                        SingleAssignment::List(scope, list, {
+                        SingleAssignment::List(scope, list, identifier, {
                             let mut values = Vec::with_capacity(items.len());
                             for (value, _) in items {
                                 match value {
@@ -4458,7 +4466,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                             fs::File,
                             io::{BufRead, BufReader},
                         };
-                        SingleAssignment::List(scope, list, {
+                        SingleAssignment::List(scope, list, identifier, {
                             let path = extend_path_safely(
                                 context
                                     .settings
@@ -4535,7 +4543,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                             identifier,
                             data_name_usage,
                         );
-                        SingleAssignment::List(scope, list, Default::default())
+                        SingleAssignment::List(scope, list, identifier, Default::default())
                     }
                 };
                 vec![single_assignment]
@@ -4543,7 +4551,12 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         };
         for assignment in assignments {
             match assignment {
-                SingleAssignment::List(scope, list, (values, values_source_span)) => {
+                SingleAssignment::List(
+                    scope,
+                    list,
+                    list_identifier,
+                    (values, values_source_span),
+                ) => {
                     let parent_symbol_id = if scope == Scope::Global {
                         context.data_symbol_context.global_lists
                     } else {
@@ -4554,11 +4567,23 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                         .get_child(parent_symbol_id, &list)
                         .unwrap();
                     let symbol = &context.symbol_table[symbol_id];
-                    let known_block = symbol.known_block.as_ref().unwrap().clone();
-                    let (canonical_name, id) = match known_block.as_ref() {
-                        KnownBlock::List { canonical_name, id } => (canonical_name, id),
-                        _ => unreachable!(),
-                    };
+                    let known_block_rc = symbol.known_block.clone();
+                    let known_block = known_block_rc.as_ref().ok_or_else(|| {
+                        GrazeSb3GeneratorError::IdentifierNotABlock {
+                            identifier: Identifier {
+                                root: list_identifier.clone(),
+                                path: Vec::new(),
+                                fields: Vec::new(),
+                                source_span: *list_identifier.get_source_span(),
+                            },
+                        }
+                    })?;
+                    let (canonical_name, id) =
+                        if let KnownBlock::List { canonical_name, id } = known_block.as_ref() {
+                            (canonical_name, id)
+                        } else {
+                            unreachable!()
+                        };
                     let list_field_value = Sb3FieldValue::WithId {
                         value: canonical_name.as_str().into(),
                         id: id.to_string(),
@@ -4625,7 +4650,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                         })?;
                     }
                 }
-                SingleAssignment::Var(scope, var, expression) => {
+                SingleAssignment::Var(scope, var, var_identifier, expression) => {
                     wrap_in_statement(context, |context, parent, this_id| {
                         let parent_symbol_id = if scope == Scope::Global {
                             context.data_symbol_context.global_vars
@@ -4637,7 +4662,17 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                             .get_child(parent_symbol_id, &var)
                             .unwrap();
                         let symbol = &context.symbol_table[symbol_id];
-                        let known_block = symbol.known_block.as_ref().unwrap().clone();
+                        let known_block_rc = symbol.known_block.clone();
+                        let known_block = known_block_rc.as_ref().ok_or_else(|| {
+                            GrazeSb3GeneratorError::IdentifierNotABlock {
+                                identifier: Identifier {
+                                    root: var_identifier.clone(),
+                                    path: Vec::new(),
+                                    fields: Vec::new(),
+                                    source_span: *var_identifier.get_source_span(),
+                                },
+                            }
+                        })?;
                         let SimpleCallableKnownBlockSignature(opcode, param, known_params) =
                             known_block
                                 .resolve_for_assignment(Default::default(), context)
@@ -5204,11 +5239,15 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         add_params(context, known_params.iter(), &mut inputs, &mut fields)?;
         let param = if let [param] = params {
             Some(param)
-        } else if params.is_empty() && value.1.is_empty() {None} else {return Err(GrazeSb3GeneratorError::IncorrectParamCount {
-            unexpected: 1,
-            expected: params.len(),
-            source_span: value.0.span_to(value.1),
-        });};
+        } else if params.is_empty() && value.1.is_empty() {
+            None
+        } else {
+            return Err(GrazeSb3GeneratorError::IncorrectParamCount {
+                unexpected: 1,
+                expected: params.len(),
+                source_span: value.0.span_to(value.1),
+            });
+        };
         if let Some(param) = param {
             let prev_parent = parent.and_then(|parent| context.current_parent.replace(parent));
             add_param_to_params(
@@ -6615,8 +6654,8 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 }
 
 // TODO: Reduce potential panics
-//  - [ ] Reduce unwraps (25/139)
-//  - [ ] Add comments for `unreachable!` (4/41)
+//  - [ ] Reduce unwraps (30/139)
+//  - [ ] Add comments for `unreachable!` (7/44)
 // Issue: #144
 
 // TODO: Break down large files into smaller ones

@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 use std::{num::NonZeroUsize, ops::Range};
 
 use arcstr::ArcStr as IString; // Immutable string
@@ -321,15 +321,21 @@ pub fn parse_left_format_string(lex: &mut Lexer<Token>) -> Option<IString> {
 }
 
 fn middle_regex_continuation() -> &'static Regex {
-    static REGEX_LOCK: OnceLock<Regex> = OnceLock::new();
-    REGEX_LOCK
-        .get_or_init(|| Regex::new(r#"^(?:[^\\"$\r\n]|(?:\\.)|(?:\$[^\\"{\r\n]))*\$\{"#).unwrap())
+    static REGEX_LOCK: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"^(?:[^\\"$\r\n]|(?:\\.)|(?:\$[^\\"{\r\n]))*\$\{"#).ok());
+    let Some(regex) = &*REGEX_LOCK else {
+        unreachable!(); // Has been tested, it works if regex is r#"^(?:[^\\"$\r\n]|(?:\\.)|(?:\$[^\\"{\r\n]))*\$\{"#
+    };
+    regex
 }
 
 fn end_regex_continuation() -> &'static Regex {
-    static REGEX_LOCK: OnceLock<Regex> = OnceLock::new();
-    REGEX_LOCK
-        .get_or_init(|| Regex::new(r#"^(?:[^\\"$\r\n]|(?:\\.)|(?:\$[^\\"{\r\n]))*""#).unwrap())
+    static REGEX_LOCK: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"^(?:[^\\"$\r\n]|(?:\\.)|(?:\$[^\\"{\r\n]))*""#).ok());
+    let Some(regex) = &*REGEX_LOCK else {
+        unreachable!(); // Has been tested, it works if regex is r#"^(?:[^\\"$\r\n]|(?:\\.)|(?:\$[^\\"{\r\n]))*""#
+    };
+    regex
 }
 
 pub fn handle_right_brace(lex: &mut Lexer<Token>) -> Option<LexedRightBrace> {
