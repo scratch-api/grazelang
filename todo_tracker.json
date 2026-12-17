@@ -1081,10 +1081,10 @@
     },
     "144": {
         "filepath": "grazelang/src/codegen/core.rs",
-        "text": "- [ ] Reduce unwraps (30/139)\n- [ ] Add comments for `unreachable!` (7/44)",
+        "text": "- [ ] Reduce unwraps (36/139)\n- [ ] Add comments for `unreachable!` (11/47)",
         "status": "open",
-        "lines": "L6656-L6659",
-        "commit": "b85bfa020e7ae130471ab3c931381349f7ed17cd",
+        "lines": "L6655-L6658",
+        "commit": "ed26de454004ce9397b62d9a4c10e32034b91a67",
         "title": "Reduce potential panics"
     },
     "145": {
