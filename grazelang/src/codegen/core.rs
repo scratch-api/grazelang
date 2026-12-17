@@ -840,9 +840,7 @@ impl GrazeSb3GeneratorContext {
                 symbol_table.insert_child(target_symbol, key, symbol);
             }
         }
-        let Some(stage_symbol) = symbol_table
-            .get_child(targets_symbol, STAGE_ISTRING)
-        else {
+        let Some(stage_symbol) = symbol_table.get_child(targets_symbol, STAGE_ISTRING) else {
             unreachable!() // There is always a stage
         };
         let broadcasts_symbol = symbol_table.new_child_symbol(
@@ -852,7 +850,9 @@ impl GrazeSb3GeneratorContext {
             parse_context.broadcasts.len(),
         );
         {
-            let stage_target_attachments = target_attachments.get_mut("stage").unwrap();
+            let Some(stage_target_attachments) = target_attachments.get_mut(STAGE_ISTRING) else {
+                unreachable!() // There is always a stage
+            };
             for (key, value) in &parse_context.broadcasts {
                 let (symbol, target_attachment) = value.derive_related_data(&mut rng);
                 stage_target_attachments.push(target_attachment);
@@ -871,7 +871,9 @@ impl GrazeSb3GeneratorContext {
         let lists_symbol = symbol_table.new_child_symbol(root_symbol, literal!("lists"), None, 0);
         let mut global_namespace = CodegenNamespace::new();
         {
-            let stage_target_attachments = target_attachments.get_mut("stage").unwrap();
+            let Some(stage_target_attachments) = target_attachments.get_mut(STAGE_ISTRING) else {
+                unreachable!() // There is always a stage
+            };
             for (name, symbol) in parse_context.global_symbols.drain() {
                 match &symbol {
                     TargetSymbolDescriptor::Var(_) => {
@@ -1264,12 +1266,9 @@ pub mod symbol_data_derivation {
                     ),
                 ])
             });
-        let known_block = symbol_table[symbol_id]
-            .known_block
-            .as_ref()
-            .unwrap()
-            .as_ref()
-            .clone();
+        let Some(known_block) = symbol_table[symbol_id].known_block.as_ref() else {
+            return;
+        };
         let bound_params = Rc::<[_]>::from([(
             CallBlockParam {
                 kind: CallBlockParamKind::Field {
@@ -1278,7 +1277,7 @@ pub mod symbol_data_derivation {
                 },
                 name: literal!("LIST"),
             },
-            known_block,
+            known_block.as_ref().clone(),
         )]);
         for (name, signature) in LIST_METHODS.iter() {
             symbol_table.new_child_symbol(
@@ -1648,16 +1647,18 @@ pub enum Param {
 
 macro_rules! static_resolve_identifier {
     ($context:expr, [$start:expr $(, $segments:expr)* $(,)?]) => {
-        static_resolve_identifier!(
-            $context,
-            $context.symbol_table.get_child(Default::default(), $start).unwrap(),
-            [$($segments)*]
-        )
+        static_resolve_identifier!($context, Default::default(), [$start $(, $segments)*])
     };
     ($context:expr, $current:expr, [$start:expr $(, $segments:expr)* $(,)?]) => {
         static_resolve_identifier!(
             $context,
-            $context.symbol_table.get_child($current, $start).unwrap(),
+            {
+                if let Some(child) = $context.symbol_table.get_child($current, $start) {
+                    child
+                } else {
+                    unreachable!() // The caller ensures that this symbol exists
+                }
+            },
             [$($segments)*]
         )
     };
@@ -1917,17 +1918,15 @@ pub mod helpers {
         let old_parent = context.current_parent.replace(block_id.to_string());
         context.new_block();
         if let Some(previous) = context.current_previous_block.take() {
-            match context
+            if let Some(Sb3Block::Normal(block)) = context
                 .current_sb3_target
                 .as_mut()
-                .unwrap()
-                .blocks
-                .get_mut(previous.as_str())
+                .and_then(|value| value.blocks.get_mut(previous.as_str()))
             {
-                Some(Sb3Block::Normal(block)) => {
-                    block.next = Some(block_id.to_string());
-                }
-                _ => unreachable!(),
+                block.next = Some(block_id.to_string());
+            } else {
+                unreachable!() // Previous block is only set to a block id of an existing block
+                // Current sb3 target is also always set to some value when a statement is created
             }
         } else if old_parent.is_some() {
             // First statement in block stack is used in STACK argument of parent or similar
@@ -6654,8 +6653,8 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 }
 
 // TODO: Reduce potential panics
-//  - [ ] Reduce unwraps (30/139)
-//  - [ ] Add comments for `unreachable!` (7/44)
+//  - [ ] Reduce unwraps (36/139)
+//  - [ ] Add comments for `unreachable!` (11/47)
 // Issue: #144
 
 // TODO: Break down large files into smaller ones
