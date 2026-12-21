@@ -244,20 +244,13 @@ macro_rules! check_unused_inputs {
     };
 }
 
-macro_rules! get_special_assignment_operator {
+macro_rules! get_special_assignment_operator_for_change_by {
     ($value:ident) => {
         if let ast_types::Expression::UnOp {
             operator: ast_types::UnOp::Minus,
-            operand: _,
-        } = &$value
+            operand,
+        } = $value
         {
-            let ast_types::Expression::UnOp {
-                operator: ast_types::UnOp::Minus,
-                operand,
-            } = $value
-            else {
-                unreachable!()
-            };
             (ast_types::SpecialAssignmentOperator::MinusAssign, *operand)
         } else {
             (ast_types::SpecialAssignmentOperator::PlusAssign, $value)
@@ -350,24 +343,22 @@ pub fn convert_special_reporter_block(
             inner_left_operand,
             inner_right_operand,
         } => {
-            let Some(
-                project_json::Sb3InputValue::Shadow(project_json::Sb3InputRepr::Reference(
-                    inner_block_id,
-                ))
-                | project_json::Sb3InputValue::NoShadow(project_json::Sb3InputRepr::Reference(
-                    inner_block_id,
-                ))
-                | project_json::Sb3InputValue::ObscuredShadow {
-                    value: project_json::Sb3InputRepr::Reference(inner_block_id),
-                    shadow: _,
-                },
-            ) = block.inputs.get(outer_operand.as_str())
+            let Some(outer_operand_input_value) = block.inputs.get(outer_operand.as_str()) else {
+                unreachable!() // outer operands are already checked in check_special_reporter
+            };
+            let (project_json::Sb3InputValue::Shadow(outer_operand_input_repr)
+            | project_json::Sb3InputValue::NoShadow(outer_operand_input_repr)
+            | project_json::Sb3InputValue::ObscuredShadow {
+                value: outer_operand_input_repr,
+                shadow: _,
+            }) = outer_operand_input_value;
+            let project_json::Sb3InputRepr::Reference(inner_block_id) = outer_operand_input_repr
             else {
-                unreachable!()
+                unreachable!() // outer operands are already checked in check_special_reporter
             };
             let Some(project_json::Sb3Block::Normal(inner_block)) = blocks.get(inner_block_id)
             else {
-                unreachable!()
+                unreachable!() // outer operands are already checked in check_special_reporter
             };
             if context.block_ids_visited.contains(inner_block_id.as_str()) {
                 return Err(GrazeDetranspilerError::BlocksMustFormATree {
@@ -463,8 +454,8 @@ pub fn convert_special_reporter_block(
             }
         }
         SpecialReporterInfo::ProcedureArgument { is_bool } => {
-            let Some(project_json::Sb3FieldValue::Normal(name)) = block.fields.get("VALUE") else {
-                unreachable!()
+            let Some(project_json::Sb3FieldValue::Normal(name)) = block.fields.get(VALUE_STR) else {
+                unreachable!() // the value field of a procedure argument is checked in check_special_reporter
             };
             if let project_json::Sb3Primitive::String(name) = name {
                 if let Some(name) = context.current_procedure_parameters.get(name.as_str()) {
@@ -2050,7 +2041,7 @@ pub fn convert_special_stack_block(
                     Some(Ok(list)),
                 ) = (item, list)
                 else {
-                    unreachable!()
+                    unreachable!() // Both values are checked in the if let condition
                 };
                 return Ok((
                     ast_types::Statement::SpecialSetItem {
@@ -2075,7 +2066,7 @@ pub fn convert_special_stack_block(
                             ast_types::BinOp::Join => {
                                 ast_types::SpecialAssignmentOperator::JoinAssign
                             }
-                            _ => unreachable!(),
+                            _ => unreachable!(), // operator is checked in the if let condition
                         },
                         value: *right_operand,
                     },
@@ -2405,7 +2396,7 @@ pub fn convert_special_stack_block(
                     right_operand,
                 } = value
                 else {
-                    unreachable!()
+                    unreachable!() // operator is checked in the if let condition
                 };
                 return Ok((
                     ast_types::Statement::SpecialAssignment {
@@ -2429,7 +2420,7 @@ pub fn convert_special_stack_block(
                             ast_types::BinOp::Join => {
                                 ast_types::SpecialAssignmentOperator::JoinAssign
                             }
-                            _ => unreachable!(),
+                            _ => unreachable!(), // operator is checked in the if let condition
                         },
                         value: *right_operand,
                     },
@@ -2517,7 +2508,7 @@ pub fn convert_special_stack_block(
                     },
                 ) = (var, value)
                 else {
-                    unreachable!()
+                    unreachable!() // operator is already checked in if let condition
                 };
                 return Ok((
                     ast_types::Statement::SpecialAssignment {
@@ -2542,7 +2533,7 @@ pub fn convert_special_stack_block(
                             ast_types::BinOp::Join => {
                                 ast_types::SpecialAssignmentOperator::JoinAssign
                             }
-                            _ => unreachable!(),
+                            _ => unreachable!(), // operator is already checked in if let condition
                         },
                         value: *right_operand,
                     },
@@ -2656,7 +2647,7 @@ pub fn convert_special_stack_block(
             );
             Ok((
                 if is_var && let Some(Ok(var)) = var {
-                    let (operator, value) = get_special_assignment_operator!(value);
+                    let (operator, value) = get_special_assignment_operator_for_change_by!(value);
                     ast_types::Statement::SpecialAssignment {
                         target: create_simple_identifier(var),
                         operator,
@@ -2693,7 +2684,7 @@ pub fn convert_special_stack_block(
                 SpecialStackBlockInfo::SizeChangeBy => (literal!("size"), "CHANGE"),
                 SpecialStackBlockInfo::VolumeChangeBy => (literal!("volume"), "VOLUME"),
                 SpecialStackBlockInfo::TempoChangeBy => (literal!("tempo"), "TEMPO"),
-                _ => unreachable!(),
+                _ => unreachable!(), // info is already checked in match pattern
             };
             let (value, value_present) = get_required_input!(
                 block,
@@ -2713,7 +2704,7 @@ pub fn convert_special_stack_block(
                 context,
                 target_index
             );
-            let (operator, value) = get_special_assignment_operator!(value);
+            let (operator, value) = get_special_assignment_operator_for_change_by!(value);
             Ok((
                 ast_types::Statement::SpecialAssignment {
                     target: create_simple_identifier(identifier),

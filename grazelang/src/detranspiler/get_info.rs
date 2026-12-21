@@ -5,7 +5,8 @@ use grazelang_types::project_json;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ast::types as ast_types, detranspiler::core::DetranspilerResult,
+    ast::types as ast_types,
+    detranspiler::{core::DetranspilerResult, special_blocks::VALUE_STR},
     messages::types::GrazeDetranspilerError,
 };
 
@@ -3201,7 +3202,7 @@ pub fn check_special_reporter(
         "argument_reporter_boolean" | "argument_reporter_string_number"
             if block
                 .fields
-                .get("VALUE")
+                .get(VALUE_STR)
                 .is_some_and(|value| matches!(value, project_json::Sb3FieldValue::Normal(_))) =>
         {
             SpecialReporterInfo::ProcedureArgument {
@@ -3300,7 +3301,7 @@ pub fn check_special_reporter(
                     shadow: _,
                 }
                 | project_json::Sb3InputValue::Shadow(inner_block_id),
-            ) = block.inputs.get("OPERAND")
+            ) = block.inputs.get(OPERAND.as_str())
                 && let project_json::Sb3InputRepr::Reference(inner_block_id) = inner_block_id
                 && let Some(project_json::Sb3Block::Normal(inner_block)) =
                     blocks.get(inner_block_id)
