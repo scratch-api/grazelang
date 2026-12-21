@@ -176,26 +176,28 @@ impl Annotate for GrazeSourceMessage {
                 Group::with_title(Level::ERROR.secondary_title({
                     let error_count = *error_count;
                     let warning_count = *warning_count;
-                    let mut error = String::with_capacity(100);
+                    let mut error = String::with_capacity(128);
                     if error_count == 0 {
-                        write!(error, "could not complete transpilation due to some error")
-                            .unwrap();
+                        error.push_str("could not complete transpilation due to some error");
                     } else {
-                        write!(
+                        let Ok(()) = write!(
                             error,
                             "could not complete transpilation due to {error_count} previous error",
-                        )
-                        .unwrap();
+                        ) else {
+                            unreachable!() // Writing to a string should never fail (or should panic due to overflow)
+                        };
                         if error_count != 1 {
-                            write!(error, "s").unwrap();
+                            error.push('s');
                         }
                     }
                     if warning_count > 0 {
-                        write!(error, "; {warning_count} warning").unwrap();
+                        let Ok(()) = write!(error, "; {warning_count} warning",) else {
+                            unreachable!() // Writing to a string should never fail (or should panic due to overflow)
+                        };
                         if warning_count != 1 {
-                            write!(error, "s").unwrap();
+                            error.push('s');
                         }
-                        write!(error, " emitted").unwrap();
+                        error.push_str(" emitted");
                     }
                     error
                 })),
@@ -523,26 +525,31 @@ impl Annotate for GrazeDetranspilerMessage {
                 Group::with_title(Level::ERROR.secondary_title({
                     let error_count = *error_count;
                     let warning_count = *warning_count;
-                    let mut error = String::with_capacity(100);
+                    let mut error = String::with_capacity(128);
                     if error_count == 0 {
-                        write!(error, "could not complete detranspilation due to some error")
-                            .unwrap();
+                        error.push_str("could not complete detranspilation due to some error");
                     } else {
-                        write!(
+                        let Ok(()) = write!(
                             error,
                             "could not complete detranspilation due to {error_count} previous error",
-                        )
-                        .unwrap();
+                        ) else {
+                            unreachable!() // Writing to a string should never fail (or should panic due to overflow)
+                        };
                         if error_count != 1 {
-                            write!(error, "s").unwrap();
+                            error.push('s');
                         }
                     }
                     if warning_count > 0 {
-                        write!(error, "; {warning_count} warning").unwrap();
+                        let Ok(()) = write!(
+                            error,
+                            "; {warning_count} warning",
+                        ) else {
+                            unreachable!() // Writing to a string should never fail (or should panic due to overflow)
+                        };
                         if warning_count != 1 {
-                            write!(error, "s").unwrap();
+                            error.push('s');
                         }
-                        write!(error, " emitted").unwrap();
+                        error.push_str(" emitted");
                     }
                     error
                 })),
@@ -634,23 +641,26 @@ impl Annotate for FormatterUnsuccessful {
                 let warning_count = self.warning_count;
                 let mut error = String::with_capacity(100);
                 if self.error_count == 0 {
-                    write!(error, "could not complete formatting due to some error").unwrap();
+                    error.push_str("could not complete formatting due to some error");
                 } else {
-                    write!(
+                    let Ok(()) = write!(
                         error,
                         "could not complete formatting due to {error_count} previous error",
-                    )
-                    .unwrap();
+                    ) else {
+                        unreachable!() // Writing to a string should never fail (or should panic due to overflow)
+                    };
                     if error_count != 1 {
-                        write!(error, "s").unwrap();
+                        error.push('s');
                     }
                 }
                 if warning_count > 0 {
-                    write!(error, "; {warning_count} warning").unwrap();
+                    let Ok(()) = write!(error, "; {warning_count} warning",) else {
+                        unreachable!() // Writing to a string should never fail (or should panic due to overflow)
+                    };
                     if warning_count != 1 {
-                        write!(error, "s").unwrap();
+                        error.push('s');
                     }
-                    write!(error, " emitted").unwrap();
+                    error.push_str(" emitted");
                 }
                 error
             })),

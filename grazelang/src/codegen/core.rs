@@ -2292,12 +2292,10 @@ pub mod helpers {
     }
 
     pub fn add_block(context: &mut GrazeSb3GeneratorContext, id: &IdString, block: Sb3Block) {
-        context
-            .current_sb3_target
-            .as_mut()
-            .unwrap() // the visitor should always guarantee there is a target when blocks are added
-            .blocks
-            .insert(id.to_string(), block);
+        let Some(target) = context.current_sb3_target.as_mut() else {
+            unreachable!() // The visitor should always guarantee there is a target when blocks are added
+        };
+        target.blocks.insert(id.to_string(), block);
     }
 
     pub fn create_control_block<I>(
@@ -2345,11 +2343,12 @@ pub mod helpers {
                 source_span: args_source_span,
             });
         }
-        let CallBlockParam {
+        let Some(CallBlockParam {
             kind: CallBlockParamKind::BlockStack,
             name: substack_input_name,
-        } = params.last().unwrap()
+        }) = params.last()
         else {
+            // If there is no last parameter (which is impossible here anyway due to the check above), the block is also not a c block
             return Err(GrazeSb3GeneratorError::BlockNotCBlock {
                 identifier: identifier.clone(),
             });
@@ -2423,10 +2422,11 @@ pub mod helpers {
                 context
                     .symbol_table
                     .insert_alias(Default::default(), name.clone(), symbol);
-            context
-                .scope_stack
-                .last_mut()
-                .unwrap()
+            let Some(newest_frame) = context.scope_stack.last_mut() else {
+                unreachable!() // Scope stack is initialized with one entry
+                // The first stack frame should also never be popped
+            };
+            newest_frame
                 .entry(name)
                 .or_insert(previous_value);
         }
@@ -5732,7 +5732,9 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         )?;
         context.data_symbol_context.local_vars = context.data_symbol_context.global_vars;
         context.data_symbol_context.local_lists = context.data_symbol_context.global_lists;
-        let assets = context.target_attachments.remove("stage").unwrap();
+        let Some(assets) = context.target_attachments.remove("stage") else {
+            unreachable!() // There is always a stage and this function errors if there are multiple
+        };
         let my_blocks_symbol_id = static_resolve_identifier!(context, [MY_BLOCKS_ISTRING]);
         let sprite_symbol_id =
             static_resolve_identifier!(context, [SPRITES_ISTRING, STAGE_ISTRING]);
@@ -5817,7 +5819,11 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         context
             .sb3
             .targets
-            .push(context.current_sb3_target.take().unwrap());
+            .push(if let Some(target) = context.current_sb3_target.take() {
+                target
+            } else {
+                unreachable!() // A target was put here earlier in the function that should not be taken lower in the visitor without being put back
+            });
         context.symbol_table[my_blocks_symbol_id].namespace.clear();
         Ok(())
     }
@@ -5944,7 +5950,11 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         context
             .sb3
             .targets
-            .push(context.current_sb3_target.take().unwrap());
+            .push(if let Some(target) = context.current_sb3_target.take() {
+                target
+            } else {
+                unreachable!() // A target was put here earlier in the function that should not be taken lower in the visitor without being put back
+            });
         context.symbol_table[my_blocks_symbol_id].namespace.clear();
         Ok(())
     }
@@ -6036,7 +6046,11 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 key
             }
         })?;
-        let mut target = context.current_sb3_target.take().unwrap();
+        let Some(mut target) = context.current_sb3_target.take() else {
+            unreachable!() // The visitor should always guarantee there is a target when blocks are added
+            // A statement can also add blocks so there is a target
+            // The target is put back later
+        };
         if is_stage {
             if let Some(backdrop) = extract_data_from_dictionary_value!(
                 context,
@@ -6653,8 +6667,8 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 }
 
 // TODO: Reduce potential panics
-//  - [ ] Reduce unwraps (36/139)
-//  - [ ] Add comments for `unreachable!` (11/47)
+//  - [ ] Reduce unwraps (74/139)
+//  - [ ] Add comments for `unreachable!` (28/64)
 // Issue: #144
 
 // TODO: Break down large files into smaller ones

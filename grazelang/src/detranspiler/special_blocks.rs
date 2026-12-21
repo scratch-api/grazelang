@@ -17,6 +17,7 @@ use super::{
 };
 use crate::{
     ast::types::{self as ast_types},
+    detranspiler::core::TargetIndex,
     messages::types::{GrazeDetranspilerError, GrazeDetranspilerWarning},
     settings::GrazeMessageSetting,
 };
@@ -271,14 +272,14 @@ pub fn convert_special_reporter_block(
     block_id: &str,
     blocks: &HashMap<String, project_json::Sb3Block>,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<ast_types::Expression> {
     /// Result is bubbled
     fn convert_operand_input_value(
         operand: &project_json::Sb3InputValue,
         blocks: &HashMap<String, project_json::Sb3Block>,
         context: &mut DetranspilerContext,
-        target_index: usize,
+        target_index: TargetIndex,
     ) -> DetranspilerResult<ast_types::Expression> {
         let input_repr = get_primary_input_repr(operand);
         Ok(match input_repr {
@@ -639,7 +640,7 @@ pub fn convert_special_reporter_block(
                 block_id: &str,
                 blocks: &HashMap<String, project_json::Sb3Block>,
                 context: &mut DetranspilerContext,
-                target_index: usize,
+                target_index: TargetIndex,
                 formatted_string_content: &mut Vec<ast_types::FormattedStringContent>,
             ) -> DetranspilerResult<()> {
                 let mut operands_present = 0;
@@ -1152,13 +1153,12 @@ pub fn convert_special_reporter_block(
                                     && let Some(identifier) = context
                                         .target_indices
                                         .get(&*field_value.as_cow_str())
-                                        .and_then(|value| {
-                                            context
-                                                .targets
-                                                .get(*value)
-                                                .map(|target| (target, *value))
+                                        .map(|value| {
+                                            (
+                                                context.get_target(*value).internal_name.clone(),
+                                                *value,
+                                            )
                                         })
-                                        .map(|value| (value.0.internal_name.clone(), value.1))
                                 {
                                     (None, Some(identifier))
                                 } else {
@@ -1232,10 +1232,7 @@ pub fn convert_special_reporter_block(
             let (property, property_name, target) =
                 if let project_json::Sb3FieldValue::Normal(value) = field_value
                     && let Some(property_name) = target.as_ref().and_then(|target| {
-                        find_property_name(
-                            context.targets.get(target.1).unwrap(),
-                            &value.as_cow_str(),
-                        )
+                        find_property_name(context.get_target(target.1), &value.as_cow_str())
                     })
                     && let Some(target) = target
                 {
@@ -1314,7 +1311,7 @@ pub fn convert_special_stack_block(
     block_id: &str,
     blocks: &HashMap<String, project_json::Sb3Block>,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<(ast_types::Statement, Option<NextBlockId>)> {
     match stack_block {
         SpecialStackBlockInfo::ProcedureCall => {
@@ -1334,9 +1331,7 @@ pub fn convert_special_stack_block(
                 });
             };
             let Some(procedure_info) = context
-                .targets
-                .get(target_index)
-                .unwrap()
+                .get_target(target_index)
                 .procedures
                 .get(procedure_code.as_str())
             else {
@@ -1526,7 +1521,7 @@ pub fn convert_special_stack_block(
                 block_id: &str,
                 blocks: &HashMap<String, project_json::Sb3Block>,
                 context: &mut DetranspilerContext,
-                target_index: usize,
+                target_index: TargetIndex,
             ) -> DetranspilerResult<IfBranch> {
                 if context.block_ids_visited.contains(block_id) {
                     return Err(GrazeDetranspilerError::BlocksMustFormATree {
@@ -1577,7 +1572,7 @@ pub fn convert_special_stack_block(
                 block_id: &str,
                 blocks: &HashMap<String, project_json::Sb3Block>,
                 context: &mut DetranspilerContext,
-                target_index: usize,
+                target_index: TargetIndex,
                 alternative_branches: &mut Vec<(ast_types::Expression, ast_types::CodeBlock)>,
                 first_if_branch: bool,
             ) -> DetranspilerResult<(OptionalIfBranch, ElseBranch)> {

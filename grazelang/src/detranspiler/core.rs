@@ -32,11 +32,20 @@ use crate::{
     settings::{GrazeDetranspilerSettings, GrazeMessageSetting},
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TargetIndex(pub(crate) usize);
+
+impl TargetIndex {
+    pub fn get_value(&self) -> usize {
+        self.0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct DetranspilerContext {
     pub stage_target_index: usize,
     pub targets: Vec<DetranspilerTarget>,
-    pub target_indices: HashMap<IString, usize>,
+    pub target_indices: HashMap<IString, TargetIndex>,
     pub asset_namespace: DetranspilerAssetNamespace,
     pub assets: HashMap<AssetPath, OutAssetPath>,
     pub list_files: Vec<(OutAssetPath, String)>,
@@ -48,6 +57,32 @@ pub struct DetranspilerContext {
         HashMap<ProcedureParameterOriginalName, ProcedureParameterInternalName>,
     pub global_namespace: DetranspilerTargetNamespace,
     pub block_ids_visited: HashSet<IString>,
+}
+
+impl DetranspilerContext {
+    /// The target index should come from this `DetranspilerContext`.
+    /// The function might panic if it does not.
+    pub fn get_target(&self, target_index: TargetIndex) -> &DetranspilerTarget {
+        if let Some(target) = self.targets.get(target_index.0) {
+            target
+        } else {
+            unreachable!() // TargetIndex provides a guarantee that the index exists
+        }
+    }
+    /// The target index should come from this `DetranspilerContext`.
+    /// The function might panic if it does not.
+    pub fn get_target_mut(&mut self, target_index: TargetIndex) -> &mut DetranspilerTarget {
+        if let Some(target) = self.targets.get_mut(target_index.0) {
+            target
+        } else {
+            unreachable!() // TargetIndex provides a guarantee that the index exists
+        }
+    }
+    pub fn check_target_index(&self, target_index: usize) -> Option<TargetIndex> {
+        self.targets
+            .get(target_index)
+            .map(|_| TargetIndex(target_index))
+    }
 }
 
 pub(super) type DetranspilerResult<T> = Result<T, GrazeDetranspilerError>;
@@ -310,6 +345,32 @@ macro_rules! emit_error {
 
 pub(super) use emit_error;
 
+macro_rules! get_target_inline {
+    ($context:expr, $target_index:expr) => {
+        if let Some(target) = $context.targets.get($target_index.0) {
+            target
+        } else {
+            unreachable!() // TargetIndex provides a guarantee that the index exists
+        }
+    };
+}
+
+#[expect(unused_imports)]
+pub(super) use get_target_inline;
+
+macro_rules! get_target_mut_inline {
+    ($context:expr, $target_index:expr) => {
+        if let Some(target) = $context.targets.get_mut($target_index.0) {
+            target
+        } else {
+            unreachable!() // TargetIndex provides a guarantee that the index exists
+        }
+    };
+}
+
+#[expect(unused_imports)]
+pub(super) use get_target_mut_inline;
+
 pub fn name_matches<S>(check_name: &str, canonical_name: Option<&S>, name: &S) -> bool
 where
     S: AsRef<str>,
@@ -321,19 +382,14 @@ where
 pub fn lookup_vlb<'a>(
     name: &str,
     id: &str,
-    target_index: usize,
+    target_index: TargetIndex,
     context: &'a mut DetranspilerContext,
 ) -> DetranspilerResult<Option<BorrowedDetranspilerVLB<'a>>> {
     let result = context
         .targets
         .get(context.stage_target_index)
         .and_then(|value| value.data.get(id))
-        .or_else(|| {
-            context
-                .targets
-                .get(target_index)
-                .and_then(|value| value.data.get(id))
-        })
+        .or_else(|| get_target_inline!(context, target_index).data.get(id))
         .map(BorrowedDetranspilerVLB::VarOrList)
         .or_else(|| {
             context
@@ -384,19 +440,14 @@ pub fn lookup_broadcast<'a>(
 pub fn lookup_var_or_list<'a>(
     name: &str,
     id: &str,
-    target_index: usize,
+    target_index: TargetIndex,
     context: &'a mut DetranspilerContext,
 ) -> DetranspilerResult<Option<&'a DetranspilerVarOrList>> {
     let result = context
         .targets
         .get(context.stage_target_index)
         .and_then(|value| value.data.get(id))
-        .or_else(|| {
-            context
-                .targets
-                .get(target_index)
-                .and_then(|value| value.data.get(id))
-        });
+        .or_else(|| get_target_inline!(context, target_index).data.get(id));
     if let Some(value) = &result
         && let expected_name = value.get_original_name().as_str()
         && expected_name != name
@@ -415,7 +466,7 @@ pub fn lookup_var_or_list<'a>(
 
 pub fn find_var_or_list_by_name<'a>(
     name: &str,
-    target_index: usize,
+    target_index: TargetIndex,
     context: &'a mut DetranspilerContext,
 ) -> Option<&'a DetranspilerVarOrList> {
     context
@@ -428,12 +479,11 @@ pub fn find_var_or_list_by_name<'a>(
                 .find(|value| value.1.get_original_name().as_str() == name)
         })
         .or_else(|| {
-            context.targets.get(target_index).and_then(|value| {
-                value
-                    .data
-                    .iter()
-                    .find(|value| value.1.get_original_name().as_str() == name)
-            })
+            context
+                .get_target(target_index)
+                .data
+                .iter()
+                .find(|value| value.1.get_original_name().as_str() == name)
         })
         .map(|value| value.1)
 }
@@ -585,19 +635,22 @@ pub fn convert_project(
         if target.is_stage
             && let Some(stage) = stage.take()
         {
-            context.stage_target_index = context.targets.len();
+            context.stage_target_index = index;
             context.targets.push(stage);
             context
                 .target_indices
-                .insert(STAGE_FIELD_VALUE_ISTRING.clone(), index);
+                .insert(STAGE_FIELD_VALUE_ISTRING.clone(), TargetIndex(index));
             continue;
         } else {
             context
                 .target_indices
-                .insert(target.name.as_str().into(), index);
+                .insert(target.name.as_str().into(), TargetIndex(index));
         }
+        let Some((_, target_name)) = target_internal_names.get(index) else {
+            unreachable!() // target_internal_names has names for every target
+        };
         let target = unwrap_bubbled_result_or!(
-            context => convert_target(target, context, target_internal_names.get(index).unwrap().1.clone()),
+            context => convert_target(target, context, target_name.clone()),
             context
         );
         context.targets.push(target);
@@ -608,7 +661,7 @@ pub fn convert_project(
             .as_deref()
             .and_then(|value| context.target_indices.get(value))
             .copied()
-            .unwrap_or(context.stage_target_index);
+            .unwrap_or(TargetIndex(context.stage_target_index));
         unwrap_bubbled_result_or!(
             context => add_monitor(monitor, context, target_index),
             context
@@ -619,7 +672,7 @@ pub fn convert_project(
     }
     for (index, target) in project.targets.iter().enumerate() {
         unwrap_bubbled_result_or!(
-            context => fill_target(target, context, index),
+            context => fill_target(target, context, TargetIndex(index)),
             context
         );
     }
@@ -1341,7 +1394,7 @@ pub fn convert_target(
 pub fn add_monitor(
     monitor: &project_json::Sb3Monitor,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<()> {
     enum MonitorKind {
         List,
@@ -1684,9 +1737,7 @@ pub fn add_monitor(
         });
     }
     context
-        .targets
-        .get_mut(target_index)
-        .unwrap()
+        .get_target_mut(target_index)
         .monitors
         .push(DetranspilerMonitor { value, config });
     Ok(())
@@ -1696,7 +1747,7 @@ pub fn add_monitor(
 pub fn fill_target(
     target: &project_json::Sb3Target,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<()> {
     context.block_ids_visited.clear();
     for (block_id, block) in &target.blocks {
@@ -1722,9 +1773,7 @@ pub fn fill_target(
                         )?,
                     };
                     context
-                        .targets
-                        .get_mut(target_index)
-                        .unwrap()
+                        .get_target_mut(target_index)
                         .scripts
                         .push((block_id.clone(), block_stack));
                 }
@@ -1763,17 +1812,12 @@ pub fn fill_target(
                         } else {
                             ast_types::CodeBlock::default()
                         };
-                        context
-                            .targets
-                            .get_mut(target_index)
-                            .unwrap()
-                            .scripts
-                            .push((
-                                block_id.clone(),
-                                DetranspilerTargetBlockStack::IsolatedStack {
-                                    code_block: block_stack,
-                                },
-                            ));
+                        context.get_target_mut(target_index).scripts.push((
+                            block_id.clone(),
+                            DetranspilerTargetBlockStack::IsolatedStack {
+                                code_block: block_stack,
+                            },
+                        ));
                         continue;
                     }
                 );
@@ -1844,9 +1888,7 @@ pub fn fill_target(
                     });
                 };
                 let Some(procedure) = context
-                    .targets
-                    .get(target_index)
-                    .unwrap()
+                    .get_target(target_index)
                     .procedures
                     .get(proccode.as_str())
                 else {
@@ -1894,16 +1936,12 @@ pub fn fill_target(
             },
         };
         context
-            .targets
-            .get_mut(target_index)
-            .unwrap()
+            .get_target_mut(target_index)
             .scripts
             .push((block_id.clone(), block_stack));
     }
     context
-        .targets
-        .get_mut(target_index)
-        .unwrap()
+        .get_target_mut(target_index)
         .scripts
         .sort_by(|(id_a, _), (id_b, _)| id_cmp(id_a, id_b));
     Ok(())
@@ -2064,7 +2102,7 @@ pub fn convert_procedure_definition(
     procedure_info: ProcedureInfo<'_>,
     blocks: &HashMap<String, project_json::Sb3Block>,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<DetranspilerTargetBlockStack> {
     let mut parameters = Vec::with_capacity(procedure_info.argument_names.len());
     let mut proccode_chars = procedure_info.proccode.chars();
@@ -2088,10 +2126,7 @@ pub fn convert_procedure_definition(
                 });
             };
             let original_name = IString::from(original_name);
-            let chosen_name = context
-                .targets
-                .get_mut(target_index)
-                .unwrap()
+            let chosen_name = get_target_mut_inline!(context, target_index)
                 .namespace
                 .introduce_new_name(
                     original_name.clone(),
@@ -2118,7 +2153,7 @@ pub fn convert_procedure_definition(
     } else {
         ast_types::CodeBlock::default()
     };
-    let namespace = &mut context.targets.get_mut(target_index).unwrap().namespace;
+    let namespace = &mut context.get_target_mut(target_index).namespace;
     for (_, _, ast_types::SingleIdentifier { value: name }) in &parameters {
         namespace.used_names.remove(name);
     }
@@ -2155,7 +2190,7 @@ pub fn convert_reporter_block(
     block_id: &str,
     blocks: &HashMap<String, project_json::Sb3Block>,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<ast_types::Expression> {
     if context.block_ids_visited.contains(block_id) {
         return Err(GrazeDetranspilerError::BlocksMustFormATree {
@@ -2202,7 +2237,7 @@ pub fn convert_block<F>(
     block_id: &str,
     blocks: &HashMap<String, project_json::Sb3Block>,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
     mut on_stack_input: F,
 ) -> DetranspilerResult<(
     BlockKindInfo,
@@ -2371,7 +2406,7 @@ where
                         .and_then(|value| target.costumes.get(*value))
                         .map(|(_, value)| {
                             ast_types::Expression::Identifier(
-                                if target_index != context.stage_target_index {
+                                if target_index.0 != context.stage_target_index {
                                     ast_types::identifier![literal!("stage"), value.name.clone()]
                                 } else {
                                     create_simple_identifier(value.name.clone())
@@ -2666,15 +2701,15 @@ where
 pub fn convert_dynamic_menu_input(
     field_value: &str,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
     dynamic_menu_input_kind: DynamicMenuInputKind,
 ) -> Option<ast_types::Expression> {
     fn convert_costume_dynamic_input_menu(
         field_value: &str,
         context: &DetranspilerContext,
-        target_index: usize,
+        target_index: TargetIndex,
     ) -> Option<IString> {
-        let target = context.targets.get(target_index).unwrap();
+        let target = context.get_target(target_index);
         let costume_index = *target.costume_indices.get(field_value)?;
         let costume_info = &target.costumes.get(costume_index)?.1;
         Some(costume_info.name.clone())
@@ -2689,23 +2724,23 @@ pub fn convert_dynamic_menu_input(
             let name = convert_costume_dynamic_input_menu(
                 field_value,
                 context,
-                context.stage_target_index,
+                TargetIndex(context.stage_target_index),
             )?;
-            ast_types::Expression::Identifier(if target_index != context.stage_target_index {
+            ast_types::Expression::Identifier(if target_index.0 != context.stage_target_index {
                 ast_types::identifier![literal!("stage"), name]
             } else {
                 create_simple_identifier(name)
             })
         }
         DynamicMenuInputKind::Sound => {
-            let target = context.targets.get(target_index).unwrap();
+            let target = context.get_target(target_index);
             let sound_index = *target.sound_indices.get(field_value)?;
             let sound_info = &target.sounds.get(sound_index)?.1;
             ast_types::Expression::Identifier(create_simple_identifier(sound_info.name.clone()))
         }
         DynamicMenuInputKind::Target => {
             let target = *context.target_indices.get(field_value)?;
-            let target_info = context.targets.get(target)?;
+            let target_info = context.get_target(target);
             ast_types::Expression::Identifier(create_simple_identifier(
                 target_info.internal_name.clone(),
             ))
@@ -2719,7 +2754,7 @@ pub fn convert_normal_reporter_block(
     block_id: &str,
     blocks: &HashMap<String, project_json::Sb3Block>,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<ast_types::Expression> {
     if let Some(reporter) = check_special_reporter(block, blocks) {
         return convert_special_reporter_block(
@@ -2762,7 +2797,7 @@ pub fn convert_normal_reporter_block(
 pub fn convert_field_value_info(
     field_value_info: Option<FieldValueInfo>,
     field_value: &project_json::Sb3FieldValue,
-    target_index: usize,
+    target_index: TargetIndex,
     context: &mut DetranspilerContext,
 ) -> DetranspilerResult<ast_types::Expression> {
     Ok(match field_value_info {
@@ -2810,7 +2845,7 @@ pub fn create_vlb_identifier(broadcast: InternalVLBIdentifier) -> ast_types::Ide
 pub fn convert_primitive_reporter_block(
     block: &project_json::Sb3PrimitiveBlock,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<ast_types::Expression> {
     match block {
         project_json::Sb3PrimitiveBlock::Number(sb3_primitive)
@@ -2875,7 +2910,7 @@ pub fn convert_hat_block(
     block_id: &str,
     blocks: &HashMap<String, project_json::Sb3Block>,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<(ast_types::Identifier, Vec<ast_types::Expression>)> {
     if context.block_ids_visited.contains(block_id) {
         return Err(GrazeDetranspilerError::BlocksMustFormATree {
@@ -2913,7 +2948,7 @@ pub fn convert_block_stack(
     block_id: &str,
     blocks: &HashMap<String, project_json::Sb3Block>,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<ast_types::CodeBlock> {
     // TODO: Implement cycle detection in block conversions
     //  - [ ] Cycle detection
@@ -2958,7 +2993,7 @@ pub fn convert_stack_block(
     block_id: &str,
     blocks: &HashMap<String, project_json::Sb3Block>,
     context: &mut DetranspilerContext,
-    target_index: usize,
+    target_index: TargetIndex,
 ) -> DetranspilerResult<(ast_types::Statement, Option<NextBlockId>)> {
     let project_json::Sb3Block::Normal(block) = block else {
         return Err(GrazeDetranspilerError::PrimitiveBlockAsStackBlock {
