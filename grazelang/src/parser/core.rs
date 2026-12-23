@@ -1665,7 +1665,7 @@ pub mod statement {
                     });
                     if let Some(previous_symbol) = previous_symbol {
                         symbols.insert(name.clone(), previous_symbol);
-                        return Err(ParseError::ShadowedSymbol {
+                        errors.push(ParseError::ShadowedSymbol {
                             #[cfg(feature = "include_context_in_parse_errors")]
                             context: literal!(static_current_context!()),
                             symbol: identifier.value.clone(),
@@ -2159,7 +2159,7 @@ pub mod statement {
                 );
                 if let Some(previous_symbol) = previous_symbol {
                     symbols.insert(name.clone(), previous_symbol);
-                    return Err(ParseError::ShadowedSymbol {
+                    errors.push(ParseError::ShadowedSymbol {
                         #[cfg(feature = "include_context_in_parse_errors")]
                         context: literal!(static_current_context!()),
                         symbol: identifier.value.clone(),
@@ -3449,7 +3449,7 @@ pub mod statement {
             );
             if let Some(previous_symbol) = previous_symbol {
                 symbols.insert(name.clone(), previous_symbol);
-                return Err(ParseError::ShadowedSymbol {
+                errors.push(ParseError::ShadowedSymbol {
                     #[cfg(feature = "include_context_in_parse_errors")]
                     context: literal!(static_current_context!()),
                     symbol: identifier.value.clone(),
