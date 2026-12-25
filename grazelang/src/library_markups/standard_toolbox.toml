@@ -1307,10 +1307,6 @@
                 label = "loudness"
                 value = "LOUDNESS"
 
-            [[categories.blocks.args.options]]
-                label = "timer"
-                value = "TIMER"
-
         [[categories.blocks.args]]
             kind = "input"
             name = "VALUE"
@@ -1886,6 +1882,18 @@
         args = []
         alt_name = "loudness"
         is_singleton = true
+        
+
+    [[categories.blocks]]
+        type = "sensing_timer"
+        args = []
+        alt_name = "timer"
+        is_singleton = true
+        field_category = "when_greater_than_target"
+
+        [categories.blocks.field_value]
+            label = "timer"
+            value = "TIMER"
 
     [[categories.blocks]]
         type = "sensing_timer"
