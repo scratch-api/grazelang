@@ -440,7 +440,7 @@ pub struct GrazeSb3GeneratorContext {
     pub current_block_id: IdString,
     pub current_parent: Option<String>,
     pub current_sb3_target: Option<Sb3Target>,
-    pub current_target_symbol_name: Option<IString>,
+    pub current_target_symbol_name: IString,
     pub current_target_configured: bool,
     /// Is None while and after being initialized
     pub uninitialized_stage: Option<Sb3Target>,
@@ -994,7 +994,7 @@ impl GrazeSb3GeneratorContext {
             current_block_id: next_block_id,
             current_parent: None,
             current_sb3_target: None,
-            current_target_symbol_name: None,
+            current_target_symbol_name: EMPTY_ISTRING_REF.clone(),
             current_target_configured: false,
             uninitialized_stage: Some(Sb3Target::new_stage()),
             current_previous_block: None,
@@ -1892,7 +1892,7 @@ pub mod helpers {
                 block.inputs = inputs;
                 block.fields = fields;
             }
-            _ => unreachable!(),
+            _ => unreachable!(), // caller allows unreachable!
         }
     }
 
@@ -2426,9 +2426,7 @@ pub mod helpers {
                 unreachable!() // Scope stack is initialized with one entry
                 // The first stack frame should also never be popped
             };
-            newest_frame
-                .entry(name)
-                .or_insert(previous_value);
+            newest_frame.entry(name).or_insert(previous_value);
         }
     }
 
@@ -3250,105 +3248,106 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
             let symbol_id = get_symbol_id(context, value.0)?;
             let symbol = &context.symbol_table[symbol_id];
             let known_block = get_known_block(symbol, value.0)?.clone();
-            let SimpleCallableKnownBlockSignature(opcode, param, known_params) =
-                if let SpecialAssignmentOperator::PlusAssign(_)
-                | SpecialAssignmentOperator::MinusAssign(_) = value.1
-                {
-                    match known_block.resolve_for_change_by(*value.0.get_source_span(), context) {
-                        ResolvedForChangeBy::ChangeBy(SimpleCallableKnownBlockSignature(
-                            opcode,
-                            param,
-                            known_params,
-                        )) => {
-                            let change_by_value = match value.1 {
-                                SpecialAssignmentOperator::PlusAssign(_) => {
-                                    self.visit_expression(value.2, context)?;
-                                    pop_param!(context)
-                                }
-                                SpecialAssignmentOperator::MinusAssign(_) => {
-                                    wrap_in_reporter::<_, Result<_, GrazeSb3GeneratorError>>(
-                                        context,
-                                        |context, parent, this_id| {
-                                            self.visit_expression(value.2, context)?;
-                                            let op_b_param = pop_param!(context);
-                                            let BinOpDescriptor {
-                                                opcode,
-                                                operand_a_input_name,
-                                                operand_b_input_name,
-                                                operand_a_default,
-                                                operand_b_default,
-                                                is_negated: _, // is_negated branch is skipped because there are no negated assignment operators
-                                            } = value.1.get_descriptor();
-                                            let mut inputs = HashMap::with_capacity(2);
-                                            if let Some(input_value) = create_input_value(
-                                                Some((
-                                                    Sb3InputRepr::PrimitiveBlock("".into()),
-                                                    IsShadow::Yes,
-                                                )),
-                                                operand_a_default.as_ref(),
-                                            ) {
-                                                inputs.insert(operand_a_input_name, input_value);
-                                            }
-                                            if let Some(input_value) = create_input_value(
-                                                param_to_input_repr_no_menu(
-                                                    op_b_param,
-                                                    *value.2.get_source_span(),
-                                                    context,
-                                                )?,
-                                                operand_b_default.as_ref(),
-                                            ) {
-                                                inputs.insert(operand_b_input_name, input_value);
-                                            }
-                                            add_block(
+            let SimpleCallableKnownBlockSignature(opcode, param, known_params) = if matches!(
+                value.1,
+                SpecialAssignmentOperator::PlusAssign(_)
+                    | SpecialAssignmentOperator::MinusAssign(_)
+            ) {
+                match known_block.resolve_for_change_by(*value.0.get_source_span(), context) {
+                    ResolvedForChangeBy::ChangeBy(SimpleCallableKnownBlockSignature(
+                        opcode,
+                        param,
+                        known_params,
+                    )) => {
+                        let change_by_value = match value.1 {
+                            SpecialAssignmentOperator::PlusAssign(_) => {
+                                self.visit_expression(value.2, context)?;
+                                pop_param!(context)
+                            }
+                            SpecialAssignmentOperator::MinusAssign(_) => {
+                                wrap_in_reporter::<_, Result<_, GrazeSb3GeneratorError>>(
+                                    context,
+                                    |context, parent, this_id| {
+                                        self.visit_expression(value.2, context)?;
+                                        let op_b_param = pop_param!(context);
+                                        let BinOpDescriptor {
+                                            opcode,
+                                            operand_a_input_name,
+                                            operand_b_input_name,
+                                            operand_a_default,
+                                            operand_b_default,
+                                            is_negated: _, // is_negated branch is skipped because there are no negated assignment operators
+                                        } = value.1.get_descriptor();
+                                        let mut inputs = HashMap::with_capacity(2);
+                                        if let Some(input_value) = create_input_value(
+                                            Some((
+                                                Sb3InputRepr::PrimitiveBlock("".into()),
+                                                IsShadow::Yes,
+                                            )),
+                                            operand_a_default.as_ref(),
+                                        ) {
+                                            inputs.insert(operand_a_input_name, input_value);
+                                        }
+                                        if let Some(input_value) = create_input_value(
+                                            param_to_input_repr_no_menu(
+                                                op_b_param,
+                                                *value.2.get_source_span(),
                                                 context,
-                                                &this_id,
-                                                make_block(
-                                                    parent,
-                                                    opcode.to_string(),
-                                                    inputs,
-                                                    HashMap::new(),
-                                                    false,
-                                                    None,
-                                                ),
-                                            );
-                                            Ok(Param::Owned(Box::new(this_id.into())))
-                                        },
-                                    )?
-                                }
-                                _ => unreachable!(),
-                            };
-                            let mut fields = HashMap::new();
-                            let mut inputs = HashMap::new();
-                            add_params(context, known_params.iter(), &mut inputs, &mut fields)?;
-                            add_param_to_params(
-                                context,
-                                param,
-                                change_by_value,
-                                *value.2.get_source_span(),
-                                &mut inputs,
-                                &mut fields,
-                            )?;
-                            add_block(
-                                context,
-                                &this_id,
-                                make_block(parent, opcode.to_string(), inputs, fields, false, None),
-                            );
-                            return Ok(());
-                        }
-                        ResolvedForChangeBy::Assign(value) => value,
-                        ResolvedForChangeBy::None => {
-                            return Err(GrazeSb3GeneratorError::IdentifierNotAssignable {
-                                identifier: value.0.clone(),
-                            });
-                        }
+                                            )?,
+                                            operand_b_default.as_ref(),
+                                        ) {
+                                            inputs.insert(operand_b_input_name, input_value);
+                                        }
+                                        add_block(
+                                            context,
+                                            &this_id,
+                                            make_block(
+                                                parent,
+                                                opcode.to_string(),
+                                                inputs,
+                                                HashMap::new(),
+                                                false,
+                                                None,
+                                            ),
+                                        );
+                                        Ok(Param::Owned(Box::new(this_id.into())))
+                                    },
+                                )?
+                            }
+                            _ => unreachable!(), // value.1 is already checked by if condition
+                        };
+                        let mut fields = HashMap::new();
+                        let mut inputs = HashMap::new();
+                        add_params(context, known_params.iter(), &mut inputs, &mut fields)?;
+                        add_param_to_params(
+                            context,
+                            param,
+                            change_by_value,
+                            *value.2.get_source_span(),
+                            &mut inputs,
+                            &mut fields,
+                        )?;
+                        add_block(
+                            context,
+                            &this_id,
+                            make_block(parent, opcode.to_string(), inputs, fields, false, None),
+                        );
+                        return Ok(());
                     }
-                } else {
-                    known_block
-                        .resolve_for_assignment(*value.0.get_source_span(), context)
-                        .ok_or_else(|| GrazeSb3GeneratorError::IdentifierNotAssignable {
+                    ResolvedForChangeBy::Assign(value) => value,
+                    ResolvedForChangeBy::None => {
+                        return Err(GrazeSb3GeneratorError::IdentifierNotAssignable {
                             identifier: value.0.clone(),
-                        })?
-                };
+                        });
+                    }
+                }
+            } else {
+                known_block
+                    .resolve_for_assignment(*value.0.get_source_span(), context)
+                    .ok_or_else(|| GrazeSb3GeneratorError::IdentifierNotAssignable {
+                        identifier: value.0.clone(),
+                    })?
+            };
             let assignment_value: KnownBlock =
                 wrap_in_reporter::<_, Result<_, GrazeSb3GeneratorError>>(
                     context,
@@ -4564,7 +4563,14 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                     let symbol_id = context
                         .symbol_table
                         .get_child(parent_symbol_id, &list)
-                        .unwrap();
+                        .ok_or_else(|| GrazeSb3GeneratorError::UnknownIdentifier {
+                            identifier: Identifier {
+                                root: list_identifier.clone(),
+                                path: Vec::new(),
+                                fields: Vec::new(),
+                                source_span: *list_identifier.get_source_span(),
+                            },
+                        })?;
                     let symbol = &context.symbol_table[symbol_id];
                     let known_block_rc = symbol.known_block.clone();
                     let known_block = known_block_rc.as_ref().ok_or_else(|| {
@@ -4581,7 +4587,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                         if let KnownBlock::List { canonical_name, id } = known_block.as_ref() {
                             (canonical_name, id)
                         } else {
-                            unreachable!()
+                            unreachable!() // Known block of list must be a list
                         };
                     let list_field_value = Sb3FieldValue::WithId {
                         value: canonical_name.as_str().into(),
@@ -4659,7 +4665,14 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                         let symbol_id = context
                             .symbol_table
                             .get_child(parent_symbol_id, &var)
-                            .unwrap();
+                            .ok_or_else(|| GrazeSb3GeneratorError::UnknownIdentifier {
+                                identifier: Identifier {
+                                    root: var_identifier.clone(),
+                                    path: Vec::new(),
+                                    fields: Vec::new(),
+                                    source_span: *var_identifier.get_source_span(),
+                                },
+                            })?;
                         let symbol = &context.symbol_table[symbol_id];
                         let known_block_rc = symbol.known_block.clone();
                         let known_block = known_block_rc.as_ref().ok_or_else(|| {
@@ -4675,7 +4688,14 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                         let SimpleCallableKnownBlockSignature(opcode, param, known_params) =
                             known_block
                                 .resolve_for_assignment(Default::default(), context)
-                                .unwrap();
+                                .ok_or_else(|| GrazeSb3GeneratorError::IdentifierNotAssignable {
+                                    identifier: Identifier {
+                                        root: var_identifier.clone(),
+                                        path: Vec::new(),
+                                        fields: Vec::new(),
+                                        source_span: *var_identifier.get_source_span(),
+                                    },
+                                })?;
                         let mut fields = HashMap::new();
                         let mut inputs = HashMap::new();
                         add_params(context, known_params.iter(), &mut inputs, &mut fields)?;
@@ -5177,13 +5197,11 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 source_span: *value.0.get_source_span(),
             });
         }
-        let block = context
-            .current_sb3_target
-            .as_mut()
-            .unwrap() // the visitor should always guarantee there is a target when blocks are added
-            .blocks
-            .get_mut(this_id.as_str());
-        set_params_or_unreachable(block, inputs, fields);
+        let Some(target) = context.current_sb3_target.as_mut() else {
+            unreachable!() // The visitor should always guarantee there is a target when blocks are added
+        };
+        let block = target.blocks.get_mut(this_id.as_str());
+        set_params_or_unreachable(block, inputs, fields); // Normal block is created in this function
         Ok(())
     }
 
@@ -5259,13 +5277,11 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
             )?;
             context.current_parent = prev_parent;
         }
-        let block = context
-            .current_sb3_target
-            .as_mut()
-            .unwrap() // the visitor should always guarantee there is a target when blocks are added
-            .blocks
-            .get_mut(this_id.as_str());
-        set_params_or_unreachable(block, inputs, fields);
+        let Some(target) = context.current_sb3_target.as_mut() else {
+            unreachable!() // The visitor should always guarantee there is a target when blocks are added
+        };
+        let block = target.blocks.get_mut(this_id.as_str());
+        set_params_or_unreachable(block, inputs, fields); // Normal block is created in this function
         Ok(())
     }
 
@@ -5336,13 +5352,11 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
             add_param_to_params(context, param, value, source_span, &mut inputs, &mut fields)?;
         }
         context.current_parent = prev_parent;
-        let block = context
-            .current_sb3_target
-            .as_mut()
-            .unwrap() // the visitor should always guarantee there is a target when blocks are added
-            .blocks
-            .get_mut(this_id.as_str());
-        set_params_or_unreachable(block, inputs, fields);
+        let Some(target) = context.current_sb3_target.as_mut() else {
+            unreachable!() // The visitor should always guarantee there is a target when blocks are added
+        };
+        let block = target.blocks.get_mut(this_id.as_str());
+        set_params_or_unreachable(block, inputs, fields); // Normal block is created in this function
         Ok(())
     }
 
@@ -5354,7 +5368,9 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         context.current_previous_block = None;
         context.current_parent = None;
         context.arg_stack.clear();
-        let current_target = context.current_sb3_target.as_ref().unwrap();
+        let Some(current_target) = context.current_sb3_target.as_ref() else {
+            unreachable!() // The visitor should always guarantee there is a target when blocks are added
+        };
         let proc_name = value.3.value.clone();
         let proc_symbol_id = context
             .resolve_path(
@@ -5367,27 +5383,48 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
                 } else {
                     [
                         SPRITES_ISTRING.as_str(),
-                        context
-                            .current_target_symbol_name
-                            .as_ref()
-                            .unwrap()
-                            .as_str(),
+                        &*context.current_target_symbol_name,
                         proc_name.as_str(),
                     ]
                 }
                 .into_iter(),
             )
-            .unwrap();
+            .ok_or_else(|| GrazeSb3GeneratorError::UnknownIdentifier {
+                identifier: Identifier {
+                    root: value.3.clone(),
+                    path: Vec::new(),
+                    fields: Vec::new(),
+                    source_span: *value.3.get_source_span(),
+                },
+            })?;
         let proc_symbol = &context.symbol_table[proc_symbol_id];
-        let proc_known_block = proc_symbol.known_block.as_ref().unwrap().clone();
+        let proc_known_block_rc = proc_symbol
+            .known_block
+            .as_ref()
+            .ok_or_else(|| GrazeSb3GeneratorError::IdentifierNotABlock {
+                identifier: Identifier {
+                    root: value.3.clone(),
+                    path: Vec::new(),
+                    fields: Vec::new(),
+                    source_span: *value.3.get_source_span(),
+                },
+            })?
+            .clone();
         let KnownBlock::CustomBlock {
             proccode,
             call_params: _,
             params,
             is_warp,
-        } = proc_known_block.as_ref()
+        } = proc_known_block_rc.as_ref()
         else {
-            unreachable!()
+            return Err(GrazeSb3GeneratorError::IdentifierNotCallable {
+                identifier: Identifier {
+                    root: value.3.clone(),
+                    path: Vec::new(),
+                    fields: Vec::new(),
+                    source_span: *value.3.get_source_span(),
+                },
+            });
         };
         wrap_in_statement(context, |context, parent, this_id| {
             let prototype_id = wrap_in_statement(context, |context, parent, this_id| {
@@ -5793,7 +5830,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         context.block_counter = block_counter;
         context.current_block_id = next_block_id;
         context.current_sb3_target = Some(stage);
-        context.current_target_symbol_name = Some(STAGE_ISTRING.clone());
+        context.current_target_symbol_name = STAGE_ISTRING.clone();
         context.current_target_configured = false;
         context.lint_context.costume_names.clear();
         context.lint_context.sound_names.clear();
@@ -5924,7 +5961,7 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
         context.block_counter = block_counter;
         context.current_block_id = next_block_id;
         context.current_sb3_target = Some(new_sprite);
-        context.current_target_symbol_name = Some(value.2.value.clone());
+        context.current_target_symbol_name = value.2.value.clone();
         context.current_target_configured = false;
         context.lint_context.costume_names.clear();
         context.lint_context.sound_names.clear();
@@ -6667,8 +6704,8 @@ impl GrazeVisitor<GrazeSb3GeneratorContext, GrazeSb3GeneratorError> for GrazeSb3
 }
 
 // TODO: Reduce potential panics
-//  - [ ] Reduce unwraps (74/139)
-//  - [ ] Add comments for `unreachable!` (39/64)
+//  - [ ] Reduce unwraps (84/139)
+//  - [ ] Add comments for `unreachable!` (46/67)
 // Issue: #144
 
 // TODO: Break down large files into smaller ones
